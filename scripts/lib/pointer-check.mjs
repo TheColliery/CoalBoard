@@ -357,11 +357,12 @@ export const PENDING_POINTERS = [
 // The status decides first (29eb, the flock shape of CoalFace 888fa04): a null status is the spawn failure, a status other
 // than 0 or 1 is git's own answer, and a 0 or 1 that arrives with a write-side error is a PARTIAL answer. A pipe error beside
 // a real exit is the child answering first (the r24c race, measured: EOF beside 128), so the exit is named, not the error.
-// 30a class (i): a resolve() answer that git could not give ('timeout' or 'failed') is a FAIL that names its cause, never a file-state answer
+// 30a class (i): a resolve() answer that git could not give ('timeout', 'killed' or 'failed') is a FAIL that names its cause, never a file-state answer
 // ('untracked' or 'missing') that would silently drop the citation. The caller reports it; nothing is skipped.
-export const RESOLVE_FAULTS = new Set(['timeout', 'failed']);
+export const RESOLVE_FAULTS = new Set(['timeout', 'killed', 'failed']);
 function resolveFaultMsg(state, what) {
-  return `pointer check could not ask git whether \`${what}\` is tracked (${state === 'timeout' ? 'git timed out and was killed' : 'git failed'}) -- the gate cannot judge this citation`;
+  const cause = state === 'timeout' ? 'git timed out and was killed' : state === 'killed' ? 'git was killed by a signal' : 'git failed';
+  return `pointer check could not ask git whether \`${what}\` is tracked (${cause}) -- the gate cannot judge this citation`;
 }
 
 export function classifyCheckIgnoreResult(ci) {

@@ -24,9 +24,6 @@ async function section(name, fn) {
   catch (e) { fails.push(`FAIL ${name}: ${e && e.message ? e.message.split('\n')[0] : e}`); }
 }
 
-// 30a class (i): the deadline for every git child this gate starts. CB_VERIFY_GIT_TIMEOUT_MS is read only by the hermetic witness
-// (verify.test.mjs); unset, the named default stands.
-const GIT_TIMEOUT_MS = Number(process.env.CB_VERIFY_GIT_TIMEOUT_MS) || 30000;
 
 await section('config-schema well-formed', async () => {
   const { CONFIG_SCHEMA } = await lib('config-schema.mjs');
@@ -329,6 +326,8 @@ await section('pointer check', async () => {
   const pc = await lib('pointer-check.mjs');
   const dr = await lib('derive-roots.mjs');
   const gp = await lib('git-probes.mjs'); // 30a: every git child of this section lives in git-probes.mjs (the census reads it there)
+  // 30a class (i), LOW-1 (rev2): every git child here carries this deadline. CB_VERIFY_GIT_TIMEOUT_MS may only SHORTEN the named 30 s default (gitDeadlineMs caps it).
+  const GIT_TIMEOUT_MS = gp.gitDeadlineMs(process.env.CB_VERIFY_GIT_TIMEOUT_MS);
   const { checkPointers, pointerCandidates, looksPathShaped, DEFAULT_SURFACE_PLAN, collectSurfaces, applyCheckIgnoreProbe } = pc;
   function pcCommentLines(text) {
     return (text.match(/\/\/[^\n]*/g) || []).join('\n');
@@ -366,17 +365,8 @@ await section('pointer check', async () => {
   // value `scripts/lib/derive-roots.test.mjs` can assert on directly, which this file's own
   // top-level-executing shape (no main-guard) cannot offer a test that imports it.
   //
-  // 30a class (iv): exit status 1 is git's own "not tracked" answer; every other failure names itself and is never read as a file state.
-  function pcResolve(rel) {
-    try {
-      gp.gitLsFilesTracked(root, rel, GIT_TIMEOUT_MS, path.dirname(root));
-      return 'tracked';
-    } catch (e) {
-      if (e.code === 'ETIMEDOUT' || e.signal) return 'timeout';
-      if (e.status === 1) return fs.existsSync(path.join(root, rel)) ? 'untracked' : 'missing';
-      return 'failed';
-    }
-  }
+  // 30a class (iv), MEDIUM-1 (rev2): the verdict on one path lives in git-probes.mjs (resolveTracked), where every error shape is unit-tested.
+  const pcResolve = (rel) => gp.resolveTracked(root, rel, GIT_TIMEOUT_MS, path.dirname(root));
   const pcRoots = dr.deriveRootSets(root, undefined, GIT_TIMEOUT_MS);
   if (!pcRoots.ok && pcRoots.reason === 'absent') {
     // Every number printed here comes from the instrument, not a typed guess -- `fed` is

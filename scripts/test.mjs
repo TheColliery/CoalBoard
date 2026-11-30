@@ -29,6 +29,7 @@ const TESTS = [
   'scripts/lib/pointer-check.test.mjs',
   'scripts/lib/derive-roots.test.mjs',
   'scripts/lib/git-env.test.mjs',
+  'scripts/lib/git-probes.test.mjs',
   'scripts/lib/git-env-census.test.mjs',
   'scripts/lib/git-spawn-room.test.mjs',
   'scripts/lib/node-options.test.mjs',

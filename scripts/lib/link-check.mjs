@@ -9,9 +9,8 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-// 30a class (i): every git call here carries a NAMED deadline (node/runtime.md; coding-style item 6). CB_LINK_CHECK_GIT_TIMEOUT_MS is read only by the
-// hermetic witness in link-check.test.mjs; unset, the named default stands.
-const GIT_LS_TIMEOUT_MS = Number(process.env.CB_LINK_CHECK_GIT_TIMEOUT_MS) || 30000;
+// 30a class (i): the git call here carries a NAMED deadline (node/runtime.md; coding-style item 6). CB_LINK_CHECK_GIT_TIMEOUT_MS may only SHORTEN
+// the 30 s default (gitDeadlineMs in git-probes.mjs caps it); it is read inside main, after the helper loads.
 
 // step 2 keep-set, exactly as THE RULE states it: \p{Alphabetic} | \p{M} | \p{Nd} |
 // \p{Pc} | \p{Join_Control} | U+0020 SPACE | U+002D HYPHEN-MINUS. Everything else is
@@ -241,8 +240,8 @@ function isExcluded(relPath) {
 // CodeRabbit PR 19 comment 4045387940.
 // The whole GIT_* family is stripped (CWK-133: gitEnv()), not the three keys first named here.
 // 30a class (i): WHY git did not list the files, named. node/runtime.md section 1: the git helper is a local lib, imported DYNAMICALLY where it is used.
-function describeGitFailure(err) {
-  if (err.code === 'ETIMEDOUT') return `git timed out after ${GIT_LS_TIMEOUT_MS} ms and was killed`;
+function describeGitFailure(err, deadlineMs) {
+  if (err.code === 'ETIMEDOUT') return `git timed out after ${deadlineMs} ms and was killed`;
   if (err.signal) return `git was killed by signal ${err.signal}`;
   if (err.code === 'ENOENT') return 'git is not installed here (ENOENT)';
   return `git failed${typeof err.status === 'number' ? ` with exit ${err.status}` : ''} (${err.code || err.message})`;
@@ -265,13 +264,14 @@ export async function main(argv = process.argv.slice(2)) {
       process.exitCode = 1;
       return;
     }
+    const deadlineMs = gitProbes.gitDeadlineMs(process.env.CB_LINK_CHECK_GIT_TIMEOUT_MS);
     try {
-      files = gitProbes.gitLsTrackedMarkdown(repoRoot, GIT_LS_TIMEOUT_MS).split(/\r?\n/).filter(Boolean).filter((f) => !isExcluded(f));
+      files = gitProbes.gitLsTrackedMarkdown(repoRoot, deadlineMs).split(/\r?\n/).filter(Boolean).filter((f) => !isExcluded(f));
     } catch (err) {
       // Degrade VISIBLY -- never a silent green when git is unavailable or does not answer in time (no-external-
       // assumption's own converse: we do not require git, but we never pretend a scan
       // ran when it could not). The cause is named, never a generic "unavailable".
-      console.log(`link-check: ${describeGitFailure(err)}, cannot enumerate tracked markdown files`);
+      console.log(`link-check: ${describeGitFailure(err, deadlineMs)}, cannot enumerate tracked markdown files`);
       process.exitCode = 1;
       return;
     }

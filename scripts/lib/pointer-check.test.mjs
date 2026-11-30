@@ -846,3 +846,26 @@ test('30a class i: a dot-dir root git cannot answer for is a FAIL naming the tim
   assert.match(fails[0].msg, /timed out/);
   assert.match(fails[0].msg, /\.claude/);
 });
+
+// 30a-rev2 MEDIUM-1 (P5) and LOW-2: a per-citation resolve() that git could not answer is a FAIL naming its cause; a signal kill is named as a kill.
+test('30a P5: a per-citation resolve() that timed out is a FAIL naming the timeout, not a silent pass', () => {
+  const findings = checkPointers({
+    surfaces: [{ label: 'README.md', text: 'See `scripts/x.mjs`.' }],
+    ourRoots: new Set(['scripts']), ignoredRoots: new Set(),
+    resolve: () => 'timeout', pending: [],
+  });
+  assert.equal(findings.length, 1, JSON.stringify(findings));
+  assert.equal(findings[0].level, 'FAIL');
+  assert.match(findings[0].msg, /timed out/);
+});
+
+test('30a LOW-2: a per-citation resolve() killed by a signal is a FAIL naming the kill, not the timeout', () => {
+  const findings = checkPointers({
+    surfaces: [{ label: 'README.md', text: 'See `scripts/x.mjs`.' }],
+    ourRoots: new Set(['scripts']), ignoredRoots: new Set(),
+    resolve: () => 'killed', pending: [],
+  });
+  assert.equal(findings.length, 1, JSON.stringify(findings));
+  assert.match(findings[0].msg, /killed by a signal/);
+  assert.doesNotMatch(findings[0].msg, /timed out/);
+});
