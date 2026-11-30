@@ -118,18 +118,16 @@ function findProjectCfg(startDir) {
   let homeDir;
   try { homeDir = os.homedir(); }
   catch (e) { throw new Error(`cannot read the home directory (${e.code || e.message}), so the project config cannot be located`, { cause: e }); }
-  {
-    const home = physical(homeDir);
-    let dir = physical(startDir);
-    for (let i = 0; i < 40; i++) {
-      if (dir === home) break;
-      for (const f of projectCandidates(dir)) {
-        if (fs.existsSync(f)) return f;
-      }
-      const parent = path.dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
+  const home = physical(homeDir);
+  let dir = physical(startDir);
+  for (let i = 0; i < 40; i++) {
+    if (dir === home) break;
+    for (const f of projectCandidates(dir)) {
+      if (fs.existsSync(f)) return f;
     }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
   }
   return null;
 }
@@ -341,13 +339,12 @@ function main() {
   // UMB-133: BOTH legacy shapes at CWD migrate on write (the same two the hook's projectCandidates lists).
   const legacyPaths = [path.join(cwd, '.claude', '.coalboard.json'), path.join(cwd, '.coalboard.json')];
   let foundCfg = null;
-  if (!isGlobal) {
-    try { foundCfg = findProjectCfg(cwd); }
-    catch (e) { console.error(`Error: ${e.message}. Nothing was written.`); process.exitCode = 1; return; } // 30a class (iv): refused by name
-  }
-  const readPath = isGlobal
-    ? path.join(os.homedir(), '.claude', '.coalboard.json')
-    : (foundCfg ?? ownDirDefault(cwd));
+  let globalCfg = null;
+  try {
+    if (isGlobal) globalCfg = path.join(os.homedir(), '.claude', '.coalboard.json'); // LOW-3 (30a-rev2): --global reads the home folder too, so it refuses by name as well
+    else foundCfg = findProjectCfg(cwd);
+  } catch (e) { console.error(`Error: ${e.message}. Nothing was written.`); process.exitCode = 1; return; } // 30a class (iv): refused by name
+  const readPath = isGlobal ? globalCfg : (foundCfg ?? ownDirDefault(cwd));
   const writePath = isGlobal
     ? readPath
     : (legacyPaths.includes(readPath) ? ownDirDefault(cwd) : readPath);

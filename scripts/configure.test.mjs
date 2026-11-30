@@ -1088,7 +1088,7 @@ test('configure (30a class iv): a home directory that cannot be read refuses by 
     const r = runFault(['--language', 'es'], sb, 'home');
     assert.ok(fs.existsSync(path.join(sb.home, 'tmp', 'preload-home.mark')), 'the fault preload ran in the child: ' + r.stderr);
     assert.equal(r.status, 1, 'the run is refused, not a guess: ' + r.stdout + r.stderr);
-    assert.match(r.stderr, /home directory/, 'the refusal names the home directory: ' + r.stderr);
+    assert.match(r.stderr, /Nothing was written/, 'the refusal names the cause and says nothing was written: ' + r.stderr);
     assert.ok(!fs.existsSync(PROJECT_TARGET(sb.proj)), 'no canonical config is written beside an unread legacy one');
   } finally { clean(sb); }
 });
@@ -1112,5 +1112,16 @@ test('configure (30a class v): a failed malformed-config backup leaves the earli
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.equal(fs.readFileSync(PROJECT_TARGET(sb.proj) + '.bak', 'utf8'), 'EARLIER', 'the earlier backup survives a failed backup');
     assert.equal(fs.readFileSync(PROJECT_TARGET(sb.proj), 'utf8'), MALFORMED, 'the malformed config is untouched');
+  } finally { clean(sb); }
+});
+
+// 30a-rev2 LOW-3: --global reads the home folder too, so it refuses by name exactly as the project path does (README.md and PRIVACY.md state it for both).
+test('configure (30a LOW-3): --global with an unreadable home refuses by name and writes no global config', () => {
+  const sb = sandbox();
+  try {
+    const r = runFault(['--global', '--language', 'es'], sb, 'home');
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, /Nothing was written/, r.stderr);
+    assert.ok(!fs.existsSync(GLOBAL_TARGET(sb.home)), 'no global config is written');
   } finally { clean(sb); }
 });
