@@ -112,9 +112,14 @@ function projectCandidates(dir) {
   c.push(path.join(dir, '.coalboard.json'));            // LEGACY 2 (repo root, UMB-133), always last
   return c;
 }
+// 30a class (iv): os.homedir() is the one call here that can throw, and without a home the walk has no stop point. It is NOT caught here: a null would
+// send the write to the canonical path while a legacy config the user set goes unread. main names the refusal.
 function findProjectCfg(startDir) {
-  try {
-    const home = physical(os.homedir());
+  let homeDir;
+  try { homeDir = os.homedir(); }
+  catch (e) { throw new Error(`cannot read the home directory (${e.code || e.message}), so the project config cannot be located`, { cause: e }); }
+  {
+    const home = physical(homeDir);
     let dir = physical(startDir);
     for (let i = 0; i < 40; i++) {
       if (dir === home) break;
@@ -125,7 +130,7 @@ function findProjectCfg(startDir) {
       if (parent === dir) break;
       dir = parent;
     }
-  } catch {}
+  }
   return null;
 }
 function isDir(p) {
@@ -146,7 +151,8 @@ function ownDirDefault(cwd) {
 // the umask narrows a mode passed to open; with no target the default stays. A PROCESS crash leaves the old file or the new one, never a torn one (power loss is not covered: no
 // fsync, node/runtime.md section 5). Any failure leaves the old file untouched, deletes the temp (only one this run created: a file already at that name is refused by 'wx' and
 // left alone), and surfaces the error. Never an in-place fallback.
-function writeConfigAtomic(target, text) {
+// data is a string (written as UTF-8) or a Buffer (written byte for byte: the malformed-config backup, 30a class v).
+function writeConfigAtomic(target, data) {
   const tmp = `${target}.${process.pid}.tmp`;
   let mode;
   try { mode = fs.statSync(target).mode & 0o777; } catch { /* no target yet: the first write takes the default mode */ }
@@ -156,13 +162,14 @@ function writeConfigAtomic(target, text) {
     fd = mode === undefined ? fs.openSync(tmp, 'wx') : fs.openSync(tmp, 'wx', mode);
     created = true;
     if (mode !== undefined) fs.fchmodSync(fd, mode);
-    fs.writeFileSync(fd, text, 'utf8');
+    fs.writeFileSync(fd, data, 'utf8');
     fs.closeSync(fd);
     fd = null;
     fs.renameSync(tmp, target);
   } finally {
     if (fd !== null) { try { fs.closeSync(fd); } catch {} }
-    if (created) { try { fs.rmSync(tmp, { force: true }); } catch {} }
+    // 30a class (iv): a temp this run made that the finally cannot remove is NAMED, never left silently beside the config.
+    if (created) { try { fs.rmSync(tmp, { force: true }); } catch (e) { console.error(`Warning: could not remove the temp file ${tmp} (${e.code || e.message}); delete it by hand.`); } }
   }
 }
 
@@ -333,9 +340,14 @@ function main() {
   const cwd = physical(process.cwd());
   // UMB-133: BOTH legacy shapes at CWD migrate on write (the same two the hook's projectCandidates lists).
   const legacyPaths = [path.join(cwd, '.claude', '.coalboard.json'), path.join(cwd, '.coalboard.json')];
+  let foundCfg = null;
+  if (!isGlobal) {
+    try { foundCfg = findProjectCfg(cwd); }
+    catch (e) { console.error(`Error: ${e.message}. Nothing was written.`); process.exitCode = 1; return; } // 30a class (iv): refused by name
+  }
   const readPath = isGlobal
     ? path.join(os.homedir(), '.claude', '.coalboard.json')
-    : (findProjectCfg(cwd) ?? ownDirDefault(cwd));
+    : (foundCfg ?? ownDirDefault(cwd));
   const writePath = isGlobal
     ? readPath
     : (legacyPaths.includes(readPath) ? ownDirDefault(cwd) : readPath);
@@ -457,7 +469,9 @@ function main() {
       // 29se T-29mg-1: say whether this copy replaces an earlier backup. nameState reports a throwing lstat as a state, never as absence.
       const bakOld = nameState(readPath + '.bak');
       const replaced = bakOld === 'found' ? ' (replaced an earlier backup)' : bakOld === 'gone' ? '' : ` (could not check for an earlier backup: ${bakOld})`;
-      fs.copyFileSync(readPath, readPath + '.bak');
+      // 30a class (v): the backup goes through the same temp-then-rename writer as the config itself (a per-pid wx temp, renamed over the target), never an
+      // in-place copy onto the live .bak name, so a failed backup leaves any earlier one untouched. The bytes are copied as they are (a Buffer).
+      writeConfigAtomic(readPath + '.bak', fs.readFileSync(readPath));
       console.warn(`Warning: existing config is malformed — backed it up to ${readPath}.bak and rebuilding${replaced}.`);
     } catch (e) {
       // 29mn Z: the malformed bytes are the user's only copy. A backup that cannot be made refuses the run before anything is rebuilt over them.

@@ -1053,3 +1053,64 @@ test('configure (18a): the git child the CLI spawns receives HOME, USERPROFILE, 
     }
   } finally { clean(sb); }
 });
+
+// 30a class (iv) and (v), red first, run through the real CLI under an --import preload (the same mechanism as the 17e/18a witnesses above).
+const FAULT_PRELOAD = (kind) => [
+  "import fs from 'node:fs';",
+  `fs.writeFileSync(process.env.TMPDIR + '/preload-' + ${JSON.stringify(kind)} + '.mark', 'ran');`,
+  "import os from 'node:os';",
+  `const kind = ${JSON.stringify(kind)};`,
+  "if (kind === 'home') { os.homedir = () => { const e = new Error('no home directory'); e.code = 'ENOENT'; throw e; }; }",
+  "if (kind === 'bak') {",
+  "  const realCopy = fs.copyFileSync;",
+  "  fs.copyFileSync = (src, dest) => { if (String(dest).endsWith('.bak')) { fs.writeFileSync(dest, 'TORN'); throw new Error('injected: the copy died after a partial write'); } return realCopy(src, dest); };",
+  "  const realRename = fs.renameSync;",
+  "  fs.renameSync = (a, b) => { if (String(b).endsWith('.bak')) throw new Error('injected: the backup rename failed'); return realRename(a, b); };",
+  "}",
+  "if (kind === 'tmp') {",
+  "  const realRename = fs.renameSync;",
+  "  fs.renameSync = (a, b) => { if (String(b).endsWith('coalboard.json')) throw new Error('injected: the rename failed'); return realRename(a, b); };",
+  "  const realRm = fs.rmSync;",
+  "  fs.rmSync = (p, o) => { if (String(p).endsWith('.tmp')) throw new Error('injected: cannot remove'); return realRm(p, o); };",
+  "}",
+].join(String.fromCharCode(10));
+const runFault = (args, sb, kind) => {
+  const pre = path.join(sb.home, `cb-fault-${kind}.mjs`);
+  fs.writeFileSync(pre, FAULT_PRELOAD(kind));
+  return spawnSync(process.execPath, ['--import', pathToFileURL(pre).href, CLI, ...args], { cwd: sb.proj, encoding: 'utf8', env: childEnv(sb.home), timeout: 20000 });
+};
+
+test('configure (30a class iv): a home directory that cannot be read refuses by name and writes no canonical config (the legacy config is not silently ignored)', () => {
+  const sb = sandbox();
+  try {
+    fs.mkdirSync(path.join(sb.proj, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(sb.proj, '.claude', '.coalboard.json'), '{ "language": "en" }\n');
+    const r = runFault(['--language', 'es'], sb, 'home');
+    assert.ok(fs.existsSync(path.join(sb.home, 'tmp', 'preload-home.mark')), 'the fault preload ran in the child: ' + r.stderr);
+    assert.equal(r.status, 1, 'the run is refused, not a guess: ' + r.stdout + r.stderr);
+    assert.match(r.stderr, /home directory/, 'the refusal names the home directory: ' + r.stderr);
+    assert.ok(!fs.existsSync(PROJECT_TARGET(sb.proj)), 'no canonical config is written beside an unread legacy one');
+  } finally { clean(sb); }
+});
+
+test('configure (30a class iv): a temp the finally cannot remove is NAMED in a warning, never swallowed', () => {
+  const sb = sandbox();
+  try {
+    const r = runFault(['--language', 'es'], sb, 'tmp');
+    assert.notEqual(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stderr, /could not remove/i, 'the leftover temp is named: ' + r.stderr);
+    assert.match(r.stderr, /\.tmp/);
+  } finally { clean(sb); }
+});
+
+test('configure (30a class v): a failed malformed-config backup leaves the earlier .bak byte-identical (no in-place copy onto the live name)', () => {
+  const sb = sandbox();
+  try {
+    malformedProject(sb);
+    fs.writeFileSync(PROJECT_TARGET(sb.proj) + '.bak', 'EARLIER');
+    const r = runFault(['--language', 'en'], sb, 'bak');
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.equal(fs.readFileSync(PROJECT_TARGET(sb.proj) + '.bak', 'utf8'), 'EARLIER', 'the earlier backup survives a failed backup');
+    assert.equal(fs.readFileSync(PROJECT_TARGET(sb.proj), 'utf8'), MALFORMED, 'the malformed config is untouched');
+  } finally { clean(sb); }
+});
