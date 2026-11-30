@@ -13,11 +13,11 @@ permissions:
 # verify/test run. Space-separated shell globs; an adopting room edits this line only.
 # NOTE the asymmetry with codeql.yml on purpose -- a SHIPPED markdown artifact
 # (skills/**/SKILL.md, commands/*.md) MUST run CI, because verify.mjs checks dist-sync.
-# Only these NON-shipped root docs are exempt. (NOTICE is deliberately NOT in this list --
-# that widening is CWK-065 DRIFT row 5.6, a separate ticket; this unit changes no room-specific
-# data beyond porting the existing paths-ignore list.)
+# Only these NON-shipped root docs are exempt. NOTICE joined the list in 17a (UMB3-038): it was
+# held out as CWK-065 DRIFT row 5.6 only because the canon's paths-ignore did not carry it yet;
+# the canon now does, and NOTICE is a legal text outside plugin/, never a shipped artifact.
 env:
-  DOCS_GLOBS: "README.md CHANGELOG.md CONTRIBUTING.md PRIVACY.md SECURITY.md LICENSE"
+  DOCS_GLOBS: "README.md CHANGELOG.md CONTRIBUTING.md PRIVACY.md SECURITY.md LICENSE NOTICE"
 
 # cancel-in-progress: TRUE -- ci.yml only reads, tests and compares; it publishes nothing and
 # touches no external state, so a superseded run has nothing to leave half-done.
@@ -142,14 +142,14 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        node: [22, 24]  # supported LTS only (24 Active, 22 Maintenance); 18/20 are EOL — bump as the Node LTS schedule moves
+        node: [22, 24, 26]  # supported LTS only (26 Active LTS, 24 and 22 Maintenance); 18/20 are EOL — bump as the Node LTS schedule moves
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15 # measured max 72 s (windows, n=9, 2026-10-02); ~12x headroom
+    timeout-minutes: 15 # job 318 s on windows node 22 at 7e4ade4 (run 44299060104, job 134783692932; test step 294 s); 900/318 ~2.8x headroom
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false # pushes nothing
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node }}
       # Zero-dependency: no install step. Run the same fail-loud gate as a local pre-push,
@@ -223,7 +223,7 @@ jobs:
             {
               echo "### all-green: the suite RAN"
               echo ""
-              echo "Code paths changed, so the full \`gate\` matrix executed (3 OS x 2 Node)."
+              echo "Code paths changed, so the full \`gate\` matrix executed (3 OS x 3 Node)."
               echo "Result: \`${{ needs.gate.result }}\`."
             } >> "$GITHUB_STEP_SUMMARY"
           else

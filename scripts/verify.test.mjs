@@ -20,18 +20,59 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deriveRootSets } from './lib/derive-roots.mjs';
 import { gitEnv } from './lib/git-env.mjs';
 import { removeTree } from './lib/test-teardown.mjs';
 import { checkPointers, pointerCandidates, looksPathShaped } from './lib/pointer-check.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// 18e2 (INSPECT 18c L1): the fixture's git child gets HOME/USERPROFILE/TMPDIR/TMP/TEMP under the fixture's own sandbox home, and a finite clock. 18i (T-18h-2): plus XDG_CONFIG_HOME inside it and GIT_CONFIG_NOSYSTEM=1, as derive-roots.mjs childEnv does. The literal is the shape the git spawn census reads.
+function sandboxVars(home) {
+  const tmpDir = path.join(home, 'tmp');
+  const xdg = path.join(home, '.config');
+  fs.mkdirSync(tmpDir, { recursive: true });
+  fs.mkdirSync(xdg, { recursive: true });
+  return { GIT_CONFIG_NOSYSTEM: '1', HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: xdg, TMPDIR: tmpDir, TMP: tmpDir, TEMP: tmpDir };
+}
 const verifyPath = path.join(root, 'scripts', 'verify.mjs');
+// 18f (INSPECT 18e2 V1, testing.md MUST): every spawn in this file has a finite clock. The verify run keeps the 120 s the CWK-136 legs already used; a single git call gets 30 s (git init, add and commit measured at 215 to 429 ms on this box, 17e2).
+const VERIFY_TIMEOUT_MS = 120000;
+const GIT_TIMEOUT_MS = 30000;
+const KILL = 'SIGKILL';
 const NL = String.fromCharCode(10);
 
-function runVerify(env) {
-  return spawnSync(process.execPath, [verifyPath], { cwd: root, env: env ?? process.env, encoding: 'utf8' });
+// 18h (T-18f-1, CodeRabbit t202): every verify child runs with HOME, USERPROFILE, TMPDIR, TMP and TEMP inside the test's own sandbox, so it can neither read the real home nor write the real temp folder.
+// 18i (T-18h-2, INSPECT v13 L1): the sandbox also pins XDG_CONFIG_HOME inside it and sets GIT_CONFIG_NOSYSTEM=1, so a host git config or ignore file (user level or system level) cannot reach a git child of the verify run.
+// WITNESS: an --import preload, written into the test's own folder, records os.homedir(), os.tmpdir(), XDG_CONFIG_HOME and GIT_CONFIG_NOSYSTEM as the verify child sees them (and, for the quick legs, exits at once so the whole gate does not run).
+// A test then asserts both sit under its sandbox home. The query string carries the output file and the exit flag.
+const WITNESS_SRC = [
+  "import fs from 'node:fs';",
+  "import os from 'node:os';",
+  'const u = new URL(import.meta.url);',
+  "fs.writeFileSync(u.searchParams.get('out'), JSON.stringify({ home: os.homedir(), tmp: os.tmpdir(), xdg: process.env.XDG_CONFIG_HOME, nosystem: process.env.GIT_CONFIG_NOSYSTEM }));",
+  "if (u.searchParams.get('exit') === '1') process.exit(0);",
+].join(NL);
+let witnessCount = 0;
+function witness(home, { exit = false } = {}) {
+  fs.mkdirSync(home, { recursive: true });
+  const file = path.join(home, 'witness-preload.mjs');
+  fs.writeFileSync(file, WITNESS_SRC);
+  const out = path.join(home, 'witness-' + (witnessCount++) + '.json');
+  return { out, args: ['--import', pathToFileURL(file).href + '?out=' + encodeURIComponent(out) + (exit ? '&exit=1' : '')] };
+}
+const within = (p, dir) => { const rel = path.relative(path.resolve(dir), path.resolve(p)); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
+function assertSandboxed(w, home, label) {
+  const seen = JSON.parse(fs.readFileSync(w.out, 'utf8'));
+  assert.ok(within(seen.home, home), `${label}: the verify child saw homedir ${seen.home}, outside its sandbox ${home}`);
+  assert.ok(within(seen.tmp, home), `${label}: the verify child saw tmpdir ${seen.tmp}, outside its sandbox ${home}`);
+  assert.ok(typeof seen.xdg === 'string' && within(seen.xdg, home), `${label}: the verify child saw XDG_CONFIG_HOME ${seen.xdg}, outside its sandbox ${home}`);
+  assert.equal(seen.nosystem, '1', `${label}: the verify child saw GIT_CONFIG_NOSYSTEM ${seen.nosystem}, not 1`);
+}
+
+function runVerify(env, home, nodeArgs = []) {
+  return spawnSync(process.execPath, [...nodeArgs, verifyPath], { cwd: root, env: env === undefined ? { ...process.env, ...sandboxVars(home) } : { ...env, ...sandboxVars(home) }, encoding: 'utf8', timeout: VERIFY_TIMEOUT_MS, killSignal: KILL });
 }
 
 test('pointer check root-derivation degrades to a named SKIP, never a FAIL, when git is unavailable', () => {
@@ -50,15 +91,36 @@ test('pointer check root-derivation degrades to a named SKIP, never a FAIL, when
   // test passed on the one OS it was authored on while failing on the other two in CI
   // (CWK-078 RED round 3). An empty directory has no name to dodge and is unreachable the
   // same way on every OS.
-  const emptyPathDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cwk078-empty-path-'));
+  const box = fs.mkdtempSync(path.join(os.tmpdir(), 'cwk078-empty-path-'));
+  const emptyPathDir = path.join(box, 'empty');
+  const home = path.join(box, 'home');
+  const hostXdg = path.join(box, 'hostxdg');
+  fs.mkdirSync(emptyPathDir);
+  fs.mkdirSync(path.join(hostXdg, 'git'), { recursive: true });
+  fs.writeFileSync(path.join(hostXdg, 'git', 'config'), '[core]' + NL + String.fromCharCode(9) + 'excludesFile = nowhere' + NL);
   try {
-    const env = { ...process.env, PATH: emptyPathDir, Path: emptyPathDir };
-    const res = runVerify(env);
+    const env = { ...process.env, PATH: emptyPathDir, Path: emptyPathDir, XDG_CONFIG_HOME: hostXdg };
+    const w = witness(home);
+    const res = runVerify(env, home, w.args);
+    assertSandboxed(w, home, 'runVerify with a supplied env');
     assert.match(res.stdout, /pointer check.*(could not derive|SKIPPED)/i, res.stdout);
     assert.doesNotMatch(res.stdout, /FAIL pointer check/);
     assert.equal(res.status, 0, `expected the gate to still PASS overall with git absent -- got:\n${res.stdout}`);
   } finally {
-    fs.rmSync(emptyPathDir, { recursive: true, force: true });
+    removeTree(box);
+  }
+});
+
+test('runVerify with no env supplied also hands the verify child a sandbox home and temp (18h)', () => {
+  const box = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-verify-default-'));
+  const home = path.join(box, 'home');
+  try {
+    const w = witness(home, { exit: true });
+    const res = runVerify(undefined, home, w.args);
+    assert.equal(res.status, 0, res.stderr);
+    assertSandboxed(w, home, 'runVerify with the default env');
+  } finally {
+    removeTree(box);
   }
 });
 
@@ -81,12 +143,14 @@ test('the derived ignoredRoots (git check-ignore, not a hardcoded literal) still
   // `.github`-shape test: build a throwaway git repo, derive its roots for real, and run
   // `checkPointers` directly against that derivation -- never against the real CoalBoard
   // tree, so this passes identically on a dev box, in a fresh clone, and in CI.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cwk078-red-fixture-'));
+  const box = fs.mkdtempSync(path.join(os.tmpdir(), 'cwk078-red-fixture-'));
+  const dir = path.join(box, 'repo');
+  fs.mkdirSync(dir);
   try {
-    execFileSync('git', ['init', '--quiet'], { cwd: dir, env: gitEnv(path.dirname(dir)) });
+    execFileSync('git', ['init', '--quiet'], { cwd: dir, env: { ...gitEnv(box), ...sandboxVars(path.join(box, 'home')) }, timeout: 30000, killSignal: 'SIGKILL' });
     fs.writeFileSync(path.join(dir, '.gitignore'), 'ignored-dir/\n');
     fs.mkdirSync(path.join(dir, 'ignored-dir'));
-    const roots = deriveRootSets(dir);
+    const roots = deriveRootSets(dir, path.join(box, 'home'));
     assert.equal(roots.ok, true);
     assert.ok(roots.ignoredRoots.has('ignored-dir'), 'the fixture ignored dir must actually derive as ignored');
     const findings = checkPointers({
@@ -98,7 +162,7 @@ test('the derived ignoredRoots (git check-ignore, not a hardcoded literal) still
     assert.equal(findings.length, 1);
     assert.match(findings[0].msg, /gitignored `ignored-dir\//);
   } finally {
-    removeTree(dir);
+    removeTree(box);
   }
 });
 
@@ -113,7 +177,7 @@ test('CWK-079 non-locality: a shape-rejected citation under a gitignored root is
   // a real throwaway git repo, never a hardcoded literal.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cwk079-nonlocal-'));
   try {
-    execFileSync('git', ['init', '--quiet'], { cwd: dir, env: gitEnv(path.dirname(dir)) });
+    execFileSync('git', ['init', '--quiet'], { cwd: dir, env: { ...gitEnv(path.dirname(dir)), ...sandboxVars(dir + '-home') }, timeout: GIT_TIMEOUT_MS, killSignal: KILL });
     fs.writeFileSync(path.join(dir, '.gitignore'), 'throwaway-build/\n');
     fs.mkdirSync(path.join(dir, 'throwaway-build'));
 
@@ -131,7 +195,7 @@ test('CWK-079 non-locality: a shape-rejected citation under a gitignored root is
       const ignoredRoots = new Set();
       if (candidateRoots.size) {
         const ci = spawnSync('git', ['check-ignore', '--stdin'],
-          { cwd: dir, env: gitEnv(path.dirname(dir)), encoding: 'utf8', input: [...candidateRoots].map((n) => n + PROBE_SUFFIX).join('\n') + '\n' });
+          { cwd: dir, env: { ...gitEnv(path.dirname(dir)), ...sandboxVars(dir + '-home') }, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, killSignal: KILL, input: [...candidateRoots].map((n) => n + PROBE_SUFFIX).join('\n') + '\n' });
         if (!ci.error && ci.status !== 128 && typeof ci.stdout === 'string') {
           for (const line of ci.stdout.split('\n')) {
             const t = line.trim();
@@ -168,6 +232,7 @@ test('CWK-079 non-locality: a shape-rejected citation under a gitignored root is
     assert.match(findA.msg, /gitignored/, 'plant A must now FAIL -- it was never exempt from the check, only from discovering its own root');
     assert.match(findB.msg, /gitignored/, 'plant B, the citation that discovered the root, must FAIL too');
   } finally {
+    removeTree(dir + '-home');
     removeTree(dir);
   }
 });
@@ -182,7 +247,7 @@ test('CWK-079 non-locality: a shape-rejected citation under a gitignored root is
 test('verify.mjs pointer gate FIX 2: a lone-CR .gitignore line false-matches an absent root under the bare feed; the injection-site feed and the real gate are immune', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-pointer-lonecr-'));
   try {
-    for (const d of ['scripts', 'skills', 'hooks', 'plugin', '.claude-plugin', 'commands', 'agents', 'platform-configs']) {
+    for (const d of ['scripts', 'skills', 'hooks', 'plugin', 'plugin-src', '.claude-plugin', 'commands', 'agents', 'platform-configs']) {
       const src = path.join(root, d);
       if (fs.existsSync(src)) fs.cpSync(src, path.join(tmp, d), { recursive: true });
     }
@@ -202,7 +267,7 @@ test('verify.mjs pointer gate FIX 2: a lone-CR .gitignore line false-matches an 
       NL + 'See `totally-fake-root/notes.md` for details.' + NL);
 
     const git = (args) => {
-      const r = spawnSync('git', args, { cwd: tmp, env: gitEnv(path.dirname(tmp)), encoding: 'utf8' });
+      const r = spawnSync('git', args, { cwd: tmp, env: { ...gitEnv(path.dirname(tmp)), ...sandboxVars(tmp + '-home') }, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, killSignal: KILL });
       if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr || r.error?.message}`);
       return r.stdout;
     };
@@ -219,26 +284,29 @@ test('verify.mjs pointer gate FIX 2: a lone-CR .gitignore line false-matches an 
       'the probed root must be genuinely absent -- that absence is what the false match depends on');
 
     // THE DISCRIMINATING PAIR, at the git level, on this exact fixture.
-    const bare = spawnSync('git', ['check-ignore', '--stdin'], { cwd: tmp, env: gitEnv(path.dirname(tmp)), encoding: 'utf8', input: 'totally-fake-root/\n' });
+    const bare = spawnSync('git', ['check-ignore', '--stdin'], { cwd: tmp, env: { ...gitEnv(path.dirname(tmp)), ...sandboxVars(tmp + '-home') }, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, killSignal: KILL, input: 'totally-fake-root/\n' });
     assert.equal(bare.status, 0,
       'RED: the bare feed must reproduce the false match on THIS fixture -- an absent, un-patterned root reported ignored');
-    const probed = spawnSync('git', ['check-ignore', '--stdin'], { cwd: tmp, env: gitEnv(path.dirname(tmp)), encoding: 'utf8', input: 'totally-fake-root/.pointer-check-probe\n' });
+    const probed = spawnSync('git', ['check-ignore', '--stdin'], { cwd: tmp, env: { ...gitEnv(path.dirname(tmp)), ...sandboxVars(tmp + '-home') }, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, killSignal: KILL, input: 'totally-fake-root/.pointer-check-probe\n' });
     assert.equal(probed.status, 1, 'the injection-site feed correctly reports the SAME root as NOT ignored');
 
     // CONTROL: a genuinely-ignored root still matches under BOTH feeds -- the fix loses
     // no true positive.
-    assert.equal(spawnSync('git', ['check-ignore', '--stdin'], { cwd: tmp, env: gitEnv(path.dirname(tmp)), encoding: 'utf8', input: 'scratchpad/\n' }).status, 0);
-    assert.equal(spawnSync('git', ['check-ignore', '--stdin'], { cwd: tmp, env: gitEnv(path.dirname(tmp)), encoding: 'utf8', input: 'scratchpad/.pointer-check-probe\n' }).status, 0);
+    assert.equal(spawnSync('git', ['check-ignore', '--stdin'], { cwd: tmp, env: { ...gitEnv(path.dirname(tmp)), ...sandboxVars(tmp + '-home') }, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, killSignal: KILL, input: 'scratchpad/\n' }).status, 0);
+    assert.equal(spawnSync('git', ['check-ignore', '--stdin'], { cwd: tmp, env: { ...gitEnv(path.dirname(tmp)), ...sandboxVars(tmp + '-home') }, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, killSignal: KILL, input: 'scratchpad/.pointer-check-probe\n' }).status, 0);
 
     // END-TO-END: the real gate, driven against this exact fixture, must still catch a
     // genuine gitignored citation and must NOT false-FAIL the absent, un-patterned one.
     fs.appendFileSync(path.join(tmp, 'commands', 'stats.md'), NL + 'Notes: `scratchpad/notes.md`.' + NL);
-    const r = spawnSync(process.execPath, [path.join(tmp, 'scripts', 'verify.mjs')], { cwd: tmp, encoding: 'utf8' });
+    const w = witness(tmp + '-home');
+    const r = spawnSync(process.execPath, [...w.args, path.join(tmp, 'scripts', 'verify.mjs')], { cwd: tmp, env: { ...process.env, ...sandboxVars(tmp + '-home') }, encoding: 'utf8', timeout: VERIFY_TIMEOUT_MS, killSignal: KILL });
+    assertSandboxed(w, tmp + '-home', 'the lone-CR end-to-end verify run');
     assert.match(r.stdout, /FAIL.*cites `scratchpad\/notes\.md`.*gitignored/,
       'the real gate, driven end-to-end against the lone-CR fixture, must still catch the genuinely-ignored citation');
     assert.doesNotMatch(r.stdout, /totally-fake-root/,
       'the real gate must never false-FAIL the absent, un-patterned root under the lone-CR fixture');
   } finally {
+    removeTree(tmp + '-home');
     removeTree(tmp);
   }
 });
@@ -248,7 +316,7 @@ test('verify.mjs pointer gate FIX 2: a lone-CR .gitignore line false-matches an 
 // passes, so the FAIL below is the plant and nothing else.
 function censusTree(plant) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-census-'));
-  for (const d of ['scripts', 'skills', 'hooks', 'plugin', '.claude-plugin', 'commands', 'agents', 'platform-configs']) {
+  for (const d of ['scripts', 'skills', 'hooks', 'plugin', 'plugin-src', '.claude-plugin', 'commands', 'agents', 'platform-configs']) {
     const src = path.join(root, d);
     if (fs.existsSync(src)) fs.cpSync(src, path.join(tmp, d), { recursive: true });
   }
@@ -258,17 +326,106 @@ function censusTree(plant) {
   if (plant) fs.writeFileSync(path.join(tmp, 'scripts', 'lib', 'zz-planted.mjs'), 'spawnSync(' + "'git'" + ", ['status'], { cwd: '.', env: process.env });" + NL);
   return tmp;
 }
+// 29bo (CWK3-001): plugin/README.md is the dist copy of plugin-src/README.md. Each RED-FIRST leg plants one defect in a copy of the tree and
+// asserts the gate names it; the control proves an unplanted copy has no plugin README finding.
+function docTree() {
+  const tmp = censusTree(false);
+  fs.mkdirSync(tmp + '-home', { recursive: true });
+  return tmp;
+}
+function runVerifyIn(tmp) {
+  const w = witness(tmp + '-home');
+  const r = spawnSync(process.execPath, [...w.args, path.join(tmp, 'scripts', 'verify.mjs')], { cwd: tmp, env: { ...process.env, ...sandboxVars(tmp + '-home') }, encoding: 'utf8', timeout: VERIFY_TIMEOUT_MS, killSignal: KILL });
+  assertSandboxed(w, tmp + '-home', 'the plugin README verify run');
+  return r;
+}
+test('29bo RED-FIRST: a stale plugin/README.md makes the verify gate FAIL, naming the file', (t) => {
+  const tmp = docTree();
+  t.after(() => removeTree(tmp));
+  t.after(() => removeTree(tmp + '-home'));
+  fs.appendFileSync(path.join(tmp, 'plugin', 'README.md'), 'a stale line' + NL);
+  const r = runVerifyIn(tmp);
+  assert.match(r.stdout, /FAIL plugin\/README\.md is in sync.*plugin\/README\.md is stale vs plugin-src\/README\.md/, r.stdout);
+  assert.notEqual(r.status, 0, 'a stale dist README fails the gate');
+});
+test('29bo RED-FIRST: a plugin-src README under 40 words makes the verify gate FAIL, stating the count', (t) => {
+  const tmp = docTree();
+  t.after(() => removeTree(tmp));
+  t.after(() => removeTree(tmp + '-home'));
+  const short = 'CoalBoard runs one short consensus board for a single task.' + NL; // 10 words
+  fs.writeFileSync(path.join(tmp, 'plugin-src', 'README.md'), short);
+  fs.writeFileSync(path.join(tmp, 'plugin', 'README.md'), short);
+  const r = runVerifyIn(tmp);
+  assert.match(r.stdout, /FAIL plugin\/README\.md is in sync.*plugin-src\/README\.md has 10 words outside code blocks; the directory minimum is 40/, r.stdout);
+  assert.notEqual(r.status, 0, 'a thin plugin README fails the gate');
+});
+test('29bo RED-FIRST: a missing plugin/README.md makes the verify gate FAIL, naming the file', (t) => {
+  const tmp = docTree();
+  t.after(() => removeTree(tmp));
+  t.after(() => removeTree(tmp + '-home'));
+  fs.rmSync(path.join(tmp, 'plugin', 'README.md'), { force: true });
+  const r = runVerifyIn(tmp);
+  assert.match(r.stdout, /FAIL plugin\/README\.md is in sync.*plugin\/README\.md is missing/, r.stdout);
+  assert.notEqual(r.status, 0, 'a missing dist README fails the gate');
+});
+test('29bo control: an unplanted tree has no plugin README finding', (t) => {
+  const tmp = docTree();
+  t.after(() => removeTree(tmp));
+  t.after(() => removeTree(tmp + '-home'));
+  const r = runVerifyIn(tmp);
+  assert.doesNotMatch(r.stdout, /FAIL plugin\/README\.md/, r.stdout);
+  assert.doesNotMatch(r.stdout, /FAIL plugin\/ dist has no orphan.*README/, r.stdout);
+});
 test('CWK-136 RED-FIRST: planting env: process.env on a git spawn makes the verify gate FAIL, naming the file', (t) => {
   const tmp = censusTree(true);
   t.after(() => removeTree(tmp));
-  const r = spawnSync(process.execPath, [path.join(tmp, 'scripts', 'verify.mjs')], { cwd: tmp, encoding: 'utf8', timeout: 120000 });
+  t.after(() => removeTree(tmp + '-home'));
+  const w = witness(tmp + '-home');
+  const r = spawnSync(process.execPath, [...w.args, path.join(tmp, 'scripts', 'verify.mjs')], { cwd: tmp, env: { ...process.env, ...sandboxVars(tmp + '-home') }, encoding: 'utf8', timeout: VERIFY_TIMEOUT_MS, killSignal: KILL });
+  assertSandboxed(w, tmp + '-home', 'the census verify run');
   assert.match(r.stdout, /FAIL git spawn census: finding 1\/1: scripts\/lib\/zz-planted\.mjs:1 .*process\.env/);
   assert.notEqual(r.status, 0, 'a refused spawn fails the gate');
 });
 test('CWK-136 control: the same tree with nothing planted passes the census line', (t) => {
   const tmp = censusTree(false);
   t.after(() => removeTree(tmp));
-  const r = spawnSync(process.execPath, [path.join(tmp, 'scripts', 'verify.mjs')], { cwd: tmp, encoding: 'utf8', timeout: 120000 });
+  t.after(() => removeTree(tmp + '-home'));
+  const w = witness(tmp + '-home');
+  const r = spawnSync(process.execPath, [...w.args, path.join(tmp, 'scripts', 'verify.mjs')], { cwd: tmp, env: { ...process.env, ...sandboxVars(tmp + '-home') }, encoding: 'utf8', timeout: VERIFY_TIMEOUT_MS, killSignal: KILL });
+  assertSandboxed(w, tmp + '-home', 'the census verify run');
   assert.match(r.stdout, /ok {3}git spawn census: every one of \d+ git spawn\(s\)/);
   assert.doesNotMatch(r.stdout, /FAIL git spawn census/);
+});
+
+// 30a class (i), red first: verify.mjs's own pointer gate, under a 1 ms git deadline (CB_VERIFY_GIT_TIMEOUT_MS, read only by this witness), must FAIL NAMING the timeout, never print the SKIPPED line as a pass.
+const VERIFY_CLI = path.join(root, 'scripts', 'verify.mjs');
+test('verify (30a class i): a git that runs past its deadline FAILs the pointer gate naming the timeout, and never reports it SKIPPED', () => {
+  const r = spawnSync(process.execPath, [VERIFY_CLI], { cwd: root, encoding: 'utf8', env: { ...process.env, CB_VERIFY_GIT_TIMEOUT_MS: '1' }, timeout: 240000 });
+  const out = r.stdout + r.stderr;
+  assert.match(out, /FAIL pointer check[^\n]*timed out/, 'the timeout is a named FAIL: ' + out.slice(0, 800));
+  assert.doesNotMatch(out, /SKIPPED this run/, 'a timeout is never the named skip');
+  assert.match(r.stdout, /VERIFY: FAIL/);
+});
+
+// (i) control, passes on main: git ABSENT keeps the named SKIP (the one case the ruling leaves a skip).
+test('verify (30a class i control): git absent keeps the named SKIP and the pointer gate does not FAIL', () => {
+  const r = spawnSync(process.execPath, [VERIFY_CLI], { cwd: root, encoding: 'utf8', env: { PATH: '', SystemRoot: process.env.SystemRoot || '' }, timeout: 240000 });
+  const out = r.stdout + r.stderr;
+  assert.match(out, /SKIPPED this run/, out.slice(0, 800));
+  assert.doesNotMatch(out, /FAIL pointer check/);
+});
+
+// (ii), red first: verify.mjs copied ALONE into an empty tree (no lib beside it) prints its own FAIL lines and the VERIFY summary, never a link-time crash.
+test('verify (30a class ii): verify.mjs copied alone (no lib beside it) prints named FAIL lines and the summary, never ERR_MODULE_NOT_FOUND', () => {
+  const sb = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-verify-alone-'));
+  try {
+    fs.mkdirSync(path.join(sb, 'scripts'));
+    fs.copyFileSync(VERIFY_CLI, path.join(sb, 'scripts', 'verify.mjs'));
+    const r = spawnSync(process.execPath, [path.join(sb, 'scripts', 'verify.mjs')], { cwd: sb, encoding: 'utf8', env: { ...process.env }, timeout: 240000 });
+    const out = r.stdout + r.stderr;
+    assert.equal(r.status, 1, out.slice(0, 800));
+    assert.match(r.stdout, /^FAIL /m, 'a named FAIL line');
+    assert.match(r.stdout, /VERIFY: FAIL/, 'the summary prints');
+    assert.doesNotMatch(out, /ERR_MODULE_NOT_FOUND/);
+  } finally { removeTree(sb); }
 });

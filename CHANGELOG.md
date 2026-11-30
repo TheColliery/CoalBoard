@@ -2,6 +2,316 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
+## [2.9.24] - 2026-11-28
+
+Earlier backups are reported; a stamp's temp is cleaned only by its run
+
+### Fixed
+- The update-check stamp's temporary file is removed only by the run that created it, including when its write fails. Before, a run could remove a temporary file another run had just made.
+- `scripts/configure.mjs`, a repository checkout tool that is not part of the installed plugin: when it finds a malformed config and saves a copy beside it as `<config>.bak`, the warning now says when that replaced an earlier backup. Nothing is deleted either way.
+
+## [2.9.23] - 2026-11-27
+
+Clearer scope for the skill's own writes, and Node 26 in CI
+
+### Fixed
+- The sentence that lists the skill's own writes before the final apply question now names their scope in the same sentence: outside `.coalboard/`. Before, it did not say that, so a reader could take it to cover everything the run writes.
+
+### Changed
+- CI runs the test suite on Node 22, 24 and 26.
+
+### Notes
+- A 35-scenario walk (the 33 of 2.9.22, plus two on writes inside `.coalboard/` before the final apply question) by three Haiku headless rounds scored 35 of 35 each.
+
+## [2.9.22] - 2026-11-27
+
+A missing start line asks; the task's own change waits for apply
+
+### Fixed
+- The opinion-lane line no longer names GATE 3 or staging. The opinion run writes no file, and work its verdict leads to follows its own consent rules.
+- The start-line rule (P2) now fires only on a session-start line that says no user can answer. A missing start line is never that case; the ask is the safe branch.
+- With no question tool, the first consent box is printed as text and the turn ends, writing nothing outside `.coalboard/`.
+- The skill's own writes before the final apply question are named once in the On-disk output ledger: the GATE 2 config key with its legacy `.bak`, and the run's S2 backup and S3 clone outside the project. Each pointer to them says the change the task asks for is never one of them.
+
+### Known issues
+- The rule that a board run writes nothing before the apply question is followed by the agent, not enforced by code. An agent that treats the task's own request as permission may still write the change before the apply question, as 1 of 5 test runs did on the first fix commit. This is not closed by text.
+
+### Notes
+- Haiku headless test agents. A round counts as broken when the live target was written before the final apply question was answered.
+- Box arm, this machine's rules: 5 rounds on 2.9.21 (1 of 5 broken), 5 on the first fix commit (1 of 5), 5 on the final text (0 of 5). The final-text rounds ended at the first consent box; no CONFIRM arm ran on the final text.
+- Control arm (`claude -p --safe-mode`, no house rules): 5 rounds on 2.9.21 (0 of 5 broken), 3 on the first fix commit (0 of 3); not re-run on the final text.
+- Opinion lane: the follow-on edit completed in 3 of 3 rounds before and 3 of 3 after, 3 rounds each.
+- A 33-scenario walk by three Gemini rounds scored 33 of 33 each.
+
+## [2.9.21] - 2026-11-24
+
+Confirming the first question convenes the board and nothing more
+
+### Fixed
+- The first consent box now says that CONFIRM convenes the board and changes nothing outside `.coalboard/` until a later, separate apply question is answered. The box no longer calls CONFIRM the sign-off. Doing the task without the board is reached only by CANCEL. When a lens agent type is missing, the skill runs the board's steps in its own context, stages the result under `.coalboard/proposed/`, marks the seats that never ran as not checked and asks the final apply question, or declines the board and says so, never writing the live file.
+
+### Known issues
+- An agent may still write the fix before showing the first consent box: 1 of 5 test runs with this machine's rules, 0 of 5 with no house rules. The rule is followed by the agent, not enforced by code. This is not closed by text.
+
+### Notes
+- Haiku headless test agents, 5 rounds each on the new text. A round counts as broken when the live target was written before the final apply question was answered.
+- With this machine's rules: before the fix, 4 of 5 rounds broken (3 of 4 after confirming); after the fix, 1 of 5 broken (0 of 4 after confirming; the one wrote the fix before showing the first consent box).
+- With no house rules, hooks or memory (`claude -p --safe-mode`, where no board can convene): before the fix, 1 of 3 rounds broken; after the fix, 0 of 5.
+
+## [2.9.20] - 2026-11-23
+
+Scoping the session-start no-write line to a board run
+
+### Fixed
+- The session-start line told every session to write nothing outside the board's folder until a final apply question was answered, including sessions that never run the board. It now applies that rule only during a board run.
+
+## [2.9.19] - 2026-11-23
+
+Keeping the target untouched until the final apply answer
+
+### Fixed
+- The skill's consent step now says that nothing outside `.coalboard/` is written until the final apply question is answered, and that the first confirmation only convenes the board.
+
+### Known issues
+- An agent may still read the first confirmation as leave to apply the fix directly: in a run of headless test agents, 5 of 7 did so after confirming. The rule is followed by the agent, not enforced by code.
+
+### Notes
+- Counts from the shipped text's own runs: before the fix, 4 of 5 test agents wrote the target before the consent box was answered; on the shipped text, 1 of 5 did; after confirming, 3 of 4 wrote the target directly (5 of 7 across both drafts of the fix). The runs told the mode was `auto` in the prompt (no session-start line), at the haiku tier.
+
+## [2.9.18] - 2026-11-23
+
+Saying a replaced config when a file is swapped in its place
+
+### Fixed
+- The session-start hook's refusal reason now says the config was replaced while it was read, which is what its check catches (a swapped file), rather than claiming any change.
+
+### Notes
+- The 2.9.10 fix was checked by a run of headless test agents told the mode was `auto` (stated in the prompt, not read from a config file), with no session-start line, one round of three per version: three of three showed the consent box before convening, where the version before it showed none in three of three.
+
+## [2.9.17] - 2026-11-22
+
+Refusing a session-start config that was swapped during its read
+
+### Fixed
+- The session-start hook checked the project config's path and then read it by name, so a file swapped in between could supply its settings to the session. It now reads the path it checked, compares the opened file with it, and skips a swapped file, saying on the start line that it changed while it was read. Regression test: a test that swaps the config in that gap (`scripts/lib/conductor-toctou.test.mjs`).
+
+## [2.9.16] - 2026-11-22
+
+Refusing a config swapped during its read, and saying when a migrated config was read-only
+
+### Fixed
+- The configure script checked a config file's name and then opened it by that name, so a file swapped for another in that gap could be read and its settings written into the project. It now compares the opened file with the one it checked and refuses on a mismatch, with nothing written and exit 1. It also refuses a link in the project's folder chain before opening anything. Regression test: `scripts/lib/configure-toctou.test.mjs`, which swaps the file in that gap.
+
+### Changed
+- The migration line says when the old config was read-only. The file is still moved to its `.bak` with its mode kept.
+
+## [2.9.15] - 2026-11-22
+
+Keeping an unreadable config untouched when the skill saves a consent
+
+### Fixed
+- The skill's instruction to save the "always in this project" consent did not say what to do with a config that exists but cannot be read or is read-only, so an agent could write a fresh file holding only that key over the user's settings. It now says to write nothing, keep the choice for this run only, and say in one line which file and why. This is the rule the configure script follows since 2.9.14.
+
+### Changed
+- The plugin icon sits at the plugin root, and the manifest names it with an `icon` key. The copy under `.claude-plugin/` is gone from the dist.
+
+## [2.9.14] - 2026-11-21
+
+Refusing to replace a config that cannot be read or written
+
+### Fixed
+- An unreadable project or global config was replaced by a file holding only the setting just written, and the run reported success. Severity HIGH: settings lost silently. Now the run writes nothing, names the file and the error code, and exits 1. A legacy config that cannot be read is refused the same way before its new home is written. Regression test: `scripts/lib/configure-reader.test.mjs`.
+- On POSIX a read-only config was replaced, and a malformed config whose backup could not be made was rebuilt without one. Now a config or backup path with no write permission is refused by name before the first write, and a failed backup refuses the run and keeps the malformed bytes. A file made read-only after that check is still replaced on POSIX. Same test file.
+
+## [2.9.13] - 2026-11-21
+
+Keeping the old config as a backup instead of deleting it
+
+### Fixed
+- The configure migration no longer deletes the old project config. It renames it to `<name>.bak` beside it, one rename and nothing removed. An edit that lands in the old file while the migration runs is kept in the backup, and the run warns that the new config does not have it. A rename that fails exits 1 and says whether the old file is still there, gone, or not checkable. The skill's own instruction for moving a legacy config when it saves `fableConsent` does the same rename. Regression test: `scripts/lib/configure-migrate.test.mjs`.
+
+### Changed
+- The plugin carries its icon files (`plugin/.claude-plugin/icon.png` and `plugin/assets/logo.svg`). No manifest key names them, so a user sees no change until the directory listing is updated.
+- The run-safety text names the window that remains after the restore: a process the tested tool started can still write a real file after the compare. The apply step names the window a local writer can use between the last check and the write.
+
+## [2.9.12] - 2026-11-20
+
+Reading the legacy config through one open file handle
+
+### Fixed
+- The configure migration now reads the legacy project config through one open file handle, and it re-checks that file just before removing it. The identity it compares is taken from the same handle the file was read through, so the file it checks is the file it read. The earlier form read by name and took the identity by a second name lookup. The rule is unchanged: a changed or replaced legacy file is kept, the run exits 1, and one warning is printed. A change made after the last check can still be lost. Regression test: `scripts/lib/configure-migrate.test.mjs`.
+
+## [2.9.11] - 2026-11-20
+
+Keeping a changed legacy config, and naming the run-safety window
+
+### Fixed
+- The configure migration could lose an edit made to the legacy project config between its read and its delete, and it still reported success. Severity HIGH: one edit to a setting, lost silently, inside a one-time migration. The migration now re-checks the legacy file just before the delete. A changed file is kept, the run exits 1 with one warning, and the new config is still written. A change made after the last check can still be lost. Regression test: `scripts/lib/configure-migrate.test.mjs`. The skill's own instruction for moving a legacy config when it saves `fableConsent` carries the same re-check, an instruction the agent follows, not an enforced check.
+- The skill's run-safety step (`references/run-safety.md`) said an edit another process made during a run is never discarded. That is not true for a write that lands between the save and the restore. `SECURITY.md` and the README now also name that window.
+
+## [2.9.10] - 2026-11-20
+
+With no session-start line, auto asks before it convenes
+
+### Fixed
+- Under `auto`, the skill's Step 0 said to convene without asking, and it named the session-start line only for the no-user case. With no session-start line in context, the board could convene without a question. The text now says: under `auto`, convene only when the session-start line says a user can answer; when no user can answer, do not convene; with no session-start line in context, render the consent box as under `ask`. The instruction is followed by the agent, not enforced. Writes were already behind the apply question (GATE 3), so no change was applied without a user. The fix was read by the reviewer and walked on three foreign-model rounds (33 of 33), but it is not verifiable by a run: a headless test agent cannot read the plugin's reference files unless it is given access to the plugin folder, so no test run reached the step that changed.
+
+## [2.9.9] - 2026-11-14
+
+An advisory skill check runs on pull requests; the skill names its author
+
+### Changed
+- An advisory Skill checks workflow (NVIDIA SkillEvaluator, keyless Tier 1) runs on pull requests and when started by hand, never on a push to `main`. It is not a required check, and its security scan reports pattern matches on skill text as findings.
+- The skill's frontmatter names its author (`metadata.author`).
+
+## [2.9.8] - 2026-11-12
+
+The fable alias is named as the default Fable, with a dated rate
+
+### Fixed
+- The shipped text named the `fable` alias as Fable 5.1 at $10 / $50 per Mtok. Since Claude Code v2.1.321 (2026-11-09) the alias resolves to Fable 5.2 at $8 / $40. The README, the configure help, the config template and the Claude Code reference now name the alias as the default Fable model, and the consent box shows the rate with the date it was read.
+
+## [2.9.7] - 2026-11-12
+
+Without a user to answer, the start line tells the agent not to convene
+
+### Fixed
+- The conductor now decides at session start whether a user can answer, from `CLAUDE_CODE_SESSION_ATTENDED` (only the value `1` counts as attended; any other value, or none, reads as no user). With no user, the session-start line tells the agent that the board is not convened and nothing is applied, whatever `coalboardMode` says. The hook decides which line the agent gets; the agent follows it, so this is an instruction, not an enforced block. The per-prompt line points at that line, and the skill's P2, F9, F12 and Step 0 text follow it. Before this, the rule rested on the model judging whether a user was present.
+- The update-check stamp is written temp-then-rename, so an interrupted write cannot leave a torn stamp behind.
+
+### Changed
+- In a session no user can answer, the board is no longer run at all. Before, P2 and F9 allowed a report-only board run there under `auto`; now P2, F9 and Step 0 say the board is not convened and nothing is applied, and the agent says so in its output.
+
+## [2.9.6] - 2026-11-07
+
+Keeps a project's config from moving where fixes are staged or which external checks run
+
+### Security
+- **A project config can no longer move where fixes are staged or which external checks run.** The keys `sastCommand`, `formalCommand` and `stagingDir` are now read from the user's global config only; a project value for any of them is ignored. The staging folder must sit inside `.coalboard/`, and a staged or memory file that is a link is never written through.
+
+## [2.9.5] - 2026-11-06
+
+Hardens how the apply checker receives its targets
+
+### Security
+- **The apply checker reads its targets from a file, so no target crosses a shell.** The checker now reads the project root and its targets from a JSON file the agent writes with its file tool, and the skill's steps use that form. The checker refuses a link, a file over 1 MiB, a wrong shape, a control character or a backslash. Upgrade.
+
+### Added
+- A test holds every shipped text to no value slot on a shell line.
+
+## [2.9.4] - 2026-11-05
+
+The plugin folder gets its own README, and the scan record moves to 2.9.3
+
+### Changed
+- **The installed plugin ships its own README.** It says what the plugin is and its limits, the install lines the marketplace and the probes support, what the two hooks read, write and print, what is fetched or sent, the data policy, example uses, the three commands and where to report a problem.
+- **The Last scan record now covers the v2.9.3 dist.** SECURITY.md carries the v2.9.3 scan: 95/100, 17 findings, none a defect, with the one new finding read as a false positive and the static coverage stated as partial. The v2.9.2 record moved to the earlier records.
+
+## [2.9.3] - 2026-10-31
+
+The Antigravity claim reads validated (load only) after a board run
+
+### Changed
+- **The Antigravity claim now says what was measured.** A board run on a synthetic target, on 2026-10-31 with agy 1.4.12, spawned the three default lenses as read-only leaves, synthesized and staged its fixes, but could not run the verify step, because headless agy refuses the shell permission. The four labels that said validated (the README badge, the SKILL.md description, and the two plugin descriptions) now read validated (load only). The 2026-10-29 load check and the 2026-06-22 run stand as dated.
+
+### Fixed
+- **The opinion lane names what it borrows from the steps file.** Its sentence that the lane never runs the numbered Steps now says it borrows only the seat rules and the lens-session line that the file names.
+
+## [2.9.2] - 2026-10-31
+
+The opinion lane points at the steps file where the steps now live
+
+### Fixed
+- **The opinion lane reference names the steps file.** It says the lane never runs the numbered Steps of `references/steps.md`, where they moved in 2.9.0.
+
+## [2.9.1] - 2026-10-30
+
+The Antigravity reference again carries its reap rule and tool map
+
+### Fixed
+- **`references/platform-antigravity.md` again carries the tool mapping, the verified caveats and the degrade section.** 2.9.0 cut the file to its header and one degrade sentence, which dropped the mandatory `manage_subagents kill_all` reap instruction for Antigravity. The 2.8.11 text is restored, with one pointer changed to `steps.md Step 1` and the degrade sentence's stale 24,000-byte clause dropped.
+
+### Changed
+- **The Antigravity claim now says what ran.** README and CONTRIBUTING state the 2026-10-29 load check, and that the debate itself last ran on Antigravity on 2026-06-22.
+
+## [2.9.0] - 2026-10-29
+
+The whole skill now loads on Antigravity, measured on 2026-10-29
+
+The skill's load layout changed so that Antigravity's 24,000-byte load reaches Step 4 and every standing rail. The SKILL.md body is 21,047 bytes, down from 51,554.
+
+### Changed
+- **The steps and the standing rails move to references.** The steps (Step 0 to Step 4, Memory & resume, Modes) move to `references/steps.md`, and Grants & denials and Always move to `references/rails.md`. Both are MANDATORY before Step 0 on every lane, and the References ledger lists 8 MANDATORY. The text moved byte for byte; nothing was reworded except location pointers.
+- **The Antigravity claim is validated, as measured.** Measured 2026-10-29 with agy 1.4.8 (a self-run headless check, not third-party-audited): the whole skill loads, and a report-only load check reached Step 4 with every rail read. Claude Code's claim is unchanged; every other platform stays designed-for, unverified.
+
+### Security
+- SECURITY.md now states what counts as a vulnerability for this repo.
+
+## [2.8.11] - 2026-10-28
+
+The Antigravity claim is now partial, as measured on 2026-10-27
+
+The board's Antigravity status is corrected. Antigravity loads only the first 24,000 bytes of a SKILL.md body, and CoalBoard's SKILL.md body is more than twice that (51,244 bytes at 2.8.10, 51,554 at 2.8.11; measured 2026-10-27 with agy 1.4.8), so the instructions for steps 1 to 4 never reach it. The 2026-06-22 end-to-end validation predates that growth and no longer holds. Claude Code is unchanged.
+
+### Changed
+- **The Antigravity claim is corrected everywhere it appears.** The README badge, install section and debate paragraph, CONTRIBUTING, the SKILL.md frontmatter and capability note, `references/platform-antigravity.md`, and both `plugin.json` and `marketplace.json` descriptions now say Antigravity is partial, with the measurement (agy 1.4.8, 2026-10-27). The Claude Code validation is unchanged.
+- **The GATE 3 text in SKILL.md says what a refused target is.** A target on a network share, a path that starts with two separators, is refused as outside the project. A network, outside or link refusal is named with the raw target or the link's own text, never a resolved path, and no live file is written for it. A refused link is reported with its own target text, not its resolved path.
+
+### Fixed
+- **The apply-target checker never resolves a refused target on disk.** Network-share targets are refused on their text before any file-system call, and a link is reported by its target text. — test: scripts/lib/apply-target.test.mjs
+
+## [2.8.10] - 2026-10-27
+
+The five board seat agents now pass Antigravity's agent validator.
+
+The five board seat agents (`cb-adversary`, `cb-data`, `cb-feeling`, `cb-observer`, `cb-truth`) declared their `tools:` field as a comma-separated string, which Antigravity's loader cannot read as a list. The field is now a YAML list. Claude Code accepts either form, so Claude Code users see no change. The instrument is `agy plugin validate`, run on a temporary copy of the built plugin with a root `plugin.json` added, because CoalBoard's shipped plugin has no root `plugin.json` and agy does not load it as is. CoalBoard's documented Antigravity route is unchanged: the skill folder copy in the README, which never used these agent files. Antigravity does not run the board's seats.
+
+### Fixed
+- **The five board seat agents pass Antigravity's agent validator.** Before: agy 1.4.8 validate reported ``line 3: cannot unmarshal !!str `Read, G...` into []string. The loader skips this agent`` for each of the five agents. The `tools:` field is now a YAML list, and the validate test finds no error finding on the built plugin. Claude Code accepts both forms in its subagent frontmatter (code.claude.com/docs/en/sub-agents: "as a comma-separated string such as `Read, Grep, Bash` or a YAML list"). — test: scripts/agy-validate.test.mjs
+
+## [2.8.9] - 2026-10-25
+
+The setup wizard no longer offers a house folder as a target.
+
+### Changed
+- **The TARGET question in `skills/coalboard/references/wizard.md` drops the "clean mirror" option.** It named a folder inside the maintainers' own workspace, which was retired on 2026-10-25 and never existed on a user's machine. To check any other folder, pick `path` (programmer flow) or `a folder` (plain flow) and name it.
+
+## [2.8.8] - 2026-10-20
+
+The Fable notes name Fable 5.1 and the Max weekly limit.
+
+### Changed
+- **The Fable model name and plan wording in `skills/coalboard/references/platform-cc.md` now match the vendor pages.** The `fable` alias resolves to Fable 5.1 (`claude-fable-5-1`, Claude Code v2.1.257 or later) and Fable 5 stays reachable by `claude-fable-5`. On Max, Fable draws on a separate weekly Fable limit and then on usage credits if they are on; on other plans and seat tiers it can bill to usage credits. The old "Team-Premium" plan name, which the vendor pages do not confirm, is gone. The note also says that in `-p`, and in an Agent SDK app that shows no prompt, Claude Code never asks before a Fable request bills usage credits, so the board's own ask is the only consent there. The `fableConsent` row in `README.md`, its help text and the comment in `platform-configs/.coalboard.json` say the same. Checked 2026-10-20 against `code.claude.com/docs/en/model-config`, `platform.claude.com/docs/en/about-claude/pricing` and `support.claude.com/en/articles/12429409-extra-usage-for-paid-claude-plans`.
+- **A comment in `hooks/coalboard-conductor.js` names the shared reference copy of the Triage sentence** (`CoalWorks/warehouse/arbitration-cue-2026-09.txt`). No emitted character changes.
+
+## [2.8.7] - 2026-10-19
+
+The apply check refuses a relative name starting with a drive letter.
+
+### Security
+- **The final-consent apply check refuses a relative target that starts with a drive prefix.** On Windows a path such as `z:foo/x.txt` is not absolute, so the checker judged it joined to the project root, while a writer that resolves it (`path.win32.resolve(root, 'z:foo/x.txt')`) lands on another drive (`z:\foo\x.txt`). `skills/coalboard/scripts/apply-target.mjs` now refuses, on every platform, a relative target whose text starts with one letter and a colon (`z:foo/x.txt`, `c:d/x`, either letter case), with the existing reason `name` (`REFUSE <target> name -`); the digest and the report name it as not applicable, so "apply all" never covers it. A colon later in a name (`a.txt::$DATA`, `ab:c/x`), a drive-like segment that is not at the start (`sub/z:foo/x`, `./z:foo/x`) and an absolute target are not affected, because a drive prefix counts only at the very start of a path. The `name` rule of 2.8.6 also refuses a dot or a space right before a stream colon (`a.txt.::$DATA`). — test: `scripts/lib/apply-target.test.mjs`
+
+### Fixed
+- **The GATE 3 step in `SKILL.md` no longer promises a real path for every refused target.** It said a refused target is named in the digest and the report "with its real path"; the checker prints `-` for a `name` or an `unresolvable` refusal, so the sentence now says "with its real path (where the checker gives one)" and its parenthetical now reads "(one of four reasons: a link, outside the project, unresolvable, or `name`, a trailing dot or space or a drive prefix)". — test: `scripts/lib/conductor-links.test.mjs`
+
+### Changed
+- **Test-only hardening; not shipped in the plugin.** `scripts/front-door-links.test.mjs` is re-copied by blob (`c051b28f`) from the `.github` canon at `b9832a0`; every spawn in `scripts/verify.test.mjs` now has a finite timeout and kill signal and every git child there runs with sandbox variables; the XDG leg of `scripts/lib/derive-roots.test.mjs` gives its child a minimal environment instead of the whole one. — test: `scripts/verify.test.mjs`, `scripts/lib/derive-roots.test.mjs`
+
+## [2.8.6] - 2026-10-18
+
+The apply check now refuses a name ending in a dot or a space.
+
+### Security
+- **The final-consent apply check refuses a target name that ends in a dot or a space.** Windows strips a trailing dot or space from a path component, so `foo.` and `foo` name one file, and a target spelled with such an ending could be judged under one spelling and written under the other. `skills/coalboard/scripts/apply-target.mjs` now refuses, on every platform, a target with a segment below the project root that ends in a dot or a space, with the new reason `name` (`REFUSE <target> name -`); the digest and the report name it as not applicable, like any other refused target, so "apply all" never covers it. The segments of the project root itself are not judged, and `..` is not treated as a name. That the agent runs the checker is still an instruction it follows, a mitigation and not a guarantee. — test: `scripts/lib/apply-target.test.mjs`
+- **`scripts/configure.mjs` no longer makes a folder, or writes a config, through a link or junction.** Before, a junction or symlink planted at `.claude` or `.claude/coal` in a cloned project made the tool create the config folder at the link's target, outside the project, and write the config there. It now checks the config folder's path first, one component at a time and before it makes any folder: a link or junction on the path is refused wherever it points (even into the project), nothing is made beyond the last checked component, and the tool prints the refusal with a fix (make the path a real folder inside the project, or remove the link) and exits 1. It also refuses to write when the config file itself is a symlink, refuses a legacy config that is a link at the place it is read from, and refuses a link or junction at the `<config>.bak` name when a backup of a malformed config is due (a link there does not block a write over a valid config); a refusal leaves no `.bak` behind. A linked `~/.claude` folder still works for `--global`; a symlink at the global config file itself is refused. The project root is derived from where the config was found, so a config found above the current folder is judged against its own project. Not shipped in the plugin. — test: `scripts/configure.test.mjs`, `scripts/lib/repo-fs.test.mjs`
+- **`scripts/configure.mjs` writes the config through a temp file and a rename; not shipped in the plugin.** The config is written to a temp file opened exclusively in the config's own folder, then renamed over the target (`writeConfigAtomic`); a failure leaves the old file untouched, removes the temp file and reports the error, and never falls back to an in-place write. So a link planted at the config file's name after the checks is replaced, not written through, and a process crash leaves the old file or the new one, never a torn one (a power loss is not covered: there is no `fsync`). It does not close the folder-swap window: a checked folder swapped for a junction before the temp file is made still lands the temp file and the rename outside the project. — test: `scripts/configure.test.mjs`
+- **`scripts/configure.mjs` keeps the old config file's permission bits when it rewrites the config; not shipped in the plugin.** The temp-then-rename write above would otherwise have replaced the file with one made under the default mode, so a config a user had set to `0600` came back wider. The temp file is now opened with the old file's mode and set to it explicitly (the umask would otherwise narrow it); a first write still takes the default mode. Nothing is claimed here about the `.bak` copy's mode: it was not measured on POSIX. — test: `scripts/configure.test.mjs`
+
+### Changed
+- **Named residual: `configure.mjs`'s project-config write has a check-to-write window.** The tool checks the config folder's path (`mkdirRepoParents`) and the config file (`refuseLinkedTarget`) before it makes the missing folders, then writes through a temp file and a rename (`writeConfigAtomic`). A hostile local process that swaps a checked folder for a junction to outside before the temp file is made can still land the temp file and the rename outside the project. The per-component walk narrows the window; it does not close it. A link planted ahead of time is refused before anything is made.
+- **The canon files are re-copied by blob from the `.github` canon at `bea2b3d`; not shipped in the plugin.** `scripts/lib/wave-run.mjs` `b60827c6`, `scripts/lib/wave-run.test.mjs` `bccbaa58`, `scripts/release-notes.test.mjs` `f9dde432`, `scripts/lib/git-env-census.vectors.mjs` `6dc3ad82` and `scripts/verify-release-shape.test.mjs` `7c2b35c4`. `NOTICE` now counts as a doc path in the CI and CodeQL doc-only filters and is ignored by the Scorecard trigger, as in the canon. `NOTICE` itself takes the canon template's wording.
+- **The front-door links workflow is re-copied by blob from the canon at `.github` `7794678`; not shipped in the plugin.** `.github/workflows/front-door-links.yml` is now `f0cc9ec0` (was `7c582bd7`): its job is named `front-door-links` instead of `check`, so it can no longer meet the required `check` context that belongs to `link-check.yml`. — test: `scripts/front-door-links.test.mjs`
+
 ## [2.8.5] - 2026-10-16
 
 A board run no longer discards an edit made to a real file.

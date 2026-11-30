@@ -21,6 +21,15 @@ const mutate = (rel, from, to) => realFiles().map((f) => {
   assert.equal(f.text.split(from).length - 1, 1, `fixture anchor must match exactly once: ${from.slice(0, 60)}`);
   return { ...f, text: f.text.replace(from, () => to) };
 });
+// 28b: an anchor sits in whichever LOAD-SET file holds it now (SKILL.md, references/steps.md, references/rails.md); it must match exactly once across the load set.
+const LOAD = ['skills/coalboard/SKILL.md', 'skills/coalboard/references/steps.md', 'skills/coalboard/references/rails.md'];
+const mutateLoad = (from, to) => {
+  const files = realFiles();
+  const count = files.filter((f) => LOAD.includes(f.rel)).reduce((n, f) => n + (f.text.split(from).length - 1), 0);
+  assert.equal(count, 1, `fixture anchor must match exactly once in the load set: ${from.slice(0, 60)}`);
+  const hit = files.find((f) => LOAD.includes(f.rel) && f.text.includes(from));
+  return files.map((f) => (f === hit ? { ...f, text: f.text.replace(from, () => to) } : f));
+};
 const dropRow = (id) => realFiles().map((f) => (f.rel === REF ? { ...f, text: f.text.split('\n').filter((l) => !l.startsWith(`| **${id}`)).join('\n') } : f));
 
 test('the shipped contract passes', () => {
@@ -84,9 +93,8 @@ test('the duty must reach the seat: a lens-prompts FIXED rule missing, or missin
 });
 
 test("main's own runs: Step 4.2 must point at the ledger and the references table must list it MANDATORY", () => {
-  const skill = 'skills/coalboard/SKILL.md';
-  assert.ok(checkRunSafety({ files: mutate(skill, 'Isolation = `references/run-safety.md` S1-S5', 'Isolation = ') }).some((m) => /Step 4\.2 does not point at references\/run-safety\.md/.test(m)));
-  assert.ok(checkRunSafety({ files: mutate(skill, '| **MANDATORY before ANY command is run against a target**', '| on-demand') }).some((m) => /not as MANDATORY/.test(m)));
+  assert.ok(checkRunSafety({ files: mutateLoad('Isolation = `references/run-safety.md` S1-S5', 'Isolation = ') }).some((m) => /Step 4\.2 \(references\/steps\.md\) does not point at references\/run-safety\.md/.test(m)));
+  assert.ok(checkRunSafety({ files: mutateLoad('| **MANDATORY before ANY command is run against a target**', '| on-demand') }).some((m) => /not as MANDATORY/.test(m)));
 });
 
 test('the ledger parser reads ids, binds and proofs (S1 carries real paths and hashes as its proof)', () => {
@@ -97,7 +105,19 @@ test('the ledger parser reads ids, binds and proofs (S1 carries real paths and h
 
 // The duty adds no RIGHT: the seats' tool rights stay exactly the ledger's (P19), agent defs agree.
 const agentDefs = () => fs.readdirSync(path.join(root, 'agents')).filter((f) => f.endsWith('.md')).map((f) => ({ rel: `agents/${f}`, text: read(path.join(root, 'agents', f)) }));
-const withTools = (seat, fn) => agentDefs().map((d) => (d.rel === `agents/cb-${seat}.md` ? { ...d, text: d.text.replace(/^tools:\s*(.+)$/m, (_, t) => `tools: ${fn(t.split(',').map((x) => x.trim())).join(', ')}`) } : d));
+// 27b: the agent defs carry `tools:` as a YAML block list (agy's loader requires it) or a comma string. The mutation
+// reads the seat's CURRENT rights through the same parser the gate uses, then writes them back in the comma form, so a
+// widened right is judged the same whatever spelling the file carries.
+// 27b bounce 1: the mutation rewrites the seat's rights in the FRONTMATTER only, and its field pattern spans every line the
+// fixed parser reads for the field (a blank or comment line inside the list included), so no item is left dangling.
+const FRONTMATTER = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
+const TOOLS_FIELD = /^tools:(?:[ \t]*(?:#[^\n]*)?\r?\n(?:[ \t]*(?:#[^\n]*)?\r?\n|[ \t]+-[ \t]+[^\n]*\n)*|[^\n]*\n)/m;
+const withTools = (seat, fn) => agentDefs().map((d) => {
+  if (d.rel !== `agents/cb-${seat}.md`) return d;
+  const current = parseAgentTools([d])[seat];
+  const rewrite = (block) => block.replace(TOOLS_FIELD, `tools: ${fn(current).join(', ')}\n`);
+  return { ...d, text: d.text.replace(FRONTMATTER, rewrite) };
+});
 const skillText = () => read(path.join(skillDir, 'SKILL.md'));
 
 test('the real agent defs match the Seat-permissions ledger exactly', () => {
@@ -114,6 +134,81 @@ test('a widened right is a finding: a shell on cb-truth, fetch on cb-feeling, a 
   assert.ok(f3.some((m) => /cb-adversary: grants Write, which NO seat is ever granted/.test(m)), f3.join('\n'));
   const f4 = checkSeatRights({ skillText: skillText(), agentDefs: withTools('data', (t) => t.filter((x) => x !== 'WebSearch')) });
   assert.ok(f4.some((m) => /cb-data: the ledger row says fetch but WebSearch is not granted/.test(m)), f4.join('\n'));
+});
+
+// 27b bounce 1 (H1): three legal YAML spellings that hid a widened right from the gate. Each must report the shell.
+test('H1: a shell under a comment line or a blank line inside the block list, or a body tools: line, is a finding (not a green read)', () => {
+  const head = '---\nname: cb-truth\ndescription: x\n';
+  const spellings = {
+    'a comment line inside the list, then Bash': head + 'tools:\n  - Read\n  - Grep\n  - Glob\n  # shell below\n  - Bash\n---\n\nBody.\n',
+    'a blank line inside the list, then Bash': head + 'tools:\n  - Read\n  - Grep\n  - Glob\n\n  - Bash\n---\n\nBody.\n',
+    'a frontmatter list with Bash, and a body line tools: Read, Grep, Glob': head + 'tools:\n  - Read\n  - Grep\n  - Glob\n  - Bash\n---\n\ntools: Read, Grep, Glob\n',
+  };
+  for (const [name, text] of Object.entries(spellings)) {
+    const defs = agentDefs().map((d) => (d.rel === 'agents/cb-truth.md' ? { ...d, text } : d));
+    const f = checkSeatRights({ skillText: skillText(), agentDefs: defs });
+    assert.ok(f.some((m) => /cb-truth: grants Bash but the ledger row says no run/.test(m)), `${name} read green:\n${f.join('\n')}`);
+  }
+});
+
+test('H1: an indented line that is not a "- item" inside the list makes the field unreadable, a finding, never a partial read', () => {
+  const text = '---\nname: cb-truth\ndescription: x\ntools:\n  - Read\n  - Grep\n  - Glob\n  model: sonnet\n  - Bash\n---\n\nBody.\n';
+  const defs = agentDefs().map((d) => (d.rel === 'agents/cb-truth.md' ? { ...d, text } : d));
+  const f = checkSeatRights({ skillText: skillText(), agentDefs: defs });
+  assert.ok(f.some((m) => /cb-truth/.test(m)), `an unreadable field read green:\n${f.join('\n')}`);
+});
+
+// 27b bounce 2 (M1, reviewer round 2): two more spellings that hid a granted Bash. Each must be a finding, never a green read.
+test('M1: a duplicate column-0 tools: key, or an inline value folded onto an indented line, is unreadable: a finding, never a green read', () => {
+  const head = '---\nname: cb-truth\ndescription: x\n';
+  const spellings = {
+    'a duplicate tools: key where the LAST grants Bash': head + 'tools:\n  - Read\n  - Grep\n  - Glob\ntools:\n  - Read\n  - Grep\n  - Glob\n  - Bash\n---\n\nBody.\n',
+    'an inline value wrapped onto an indented Bash line': head + 'tools: Read, Grep, Glob,\n  Bash\n---\n\nBody.\n',
+    'an inline value with an indented continuation line, , Bash': head + 'tools: Read, Grep, Glob\n  , Bash\n---\n\nBody.\n',
+  };
+  for (const [name, text] of Object.entries(spellings)) {
+    const defs = agentDefs().map((d) => (d.rel === 'agents/cb-truth.md' ? { ...d, text } : d));
+    const f = checkSeatRights({ skillText: skillText(), agentDefs: defs });
+    assert.ok(f.some((m) => /cb-truth/.test(m)), `${name} read green:\n${f.join('\n')}`);
+  }
+});
+
+// 27c bounce 1 (H1, CodeRabbit t213 CR-2): a tool item must be a bare tool name. A comment, quotes or a trailing comment on
+// an item grant the tool in YAML, while the parser recorded raw text that no rights list matches, so the gate read green.
+test('27c H1: a tool item that is not a bare tool name makes the field unreadable, a finding, never a green read', () => {
+  const head = '---\nname: cb-truth\ndescription: x\ntools:\n  - Read\n  - Grep\n  - Glob\n';
+  const spellings = {
+    'a block item with a trailing comment, Bash # reason': head + '  - Bash # reason\n---\n\nBody.\n',
+    'a double-quoted block item, "Bash"': head + '  - "Bash"\n---\n\nBody.\n',
+    "a single-quoted block item, 'Bash'": head + "  - 'Bash'\n---\n\nBody.\n",
+    'a WebFetch item with a trailing comment': head + '  - WebFetch # fetch\n---\n\nBody.\n',
+    'a double-quoted Edit item': head + '  - "Edit"\n---\n\nBody.\n',
+    'an inline value with a trailing comment on Bash': '---\nname: cb-truth\ndescription: x\ntools: Read, Grep, Glob, Bash # x\n---\n\nBody.\n',
+    'an inline value with a double-quoted Bash': '---\nname: cb-truth\ndescription: x\ntools: Read, Grep, Glob, "Bash"\n---\n\nBody.\n',
+  };
+  for (const [name, text] of Object.entries(spellings)) {
+    const defs = agentDefs().map((d) => (d.rel === 'agents/cb-truth.md' ? { ...d, text } : d));
+    const f = checkSeatRights({ skillText: skillText(), agentDefs: defs });
+    assert.ok(f.some((m) => /cb-truth/.test(m)), `${name} read green:\n${f.join('\n')}`);
+  }
+});
+
+// 27c bounce 1 (L1, reviewer round 3): the duplicate-key check counts a `tools` key spelled with a space or quotes, and a
+// column-0 quoted continuation is refused by the same tool-name rule as H1.
+test('27c L1: a second tools key spelled with a space or quotes, or a quoted inline value split at column 0, is unreadable', () => {
+  const head = '---\nname: cb-truth\ndescription: x\ntools:\n  - Read\n  - Grep\n  - Glob\n';
+  const tail = '  - Read\n  - Grep\n  - Glob\n  - Bash\n---\n\nBody.\n';
+  const spellings = {
+    'a second key spelled `tools :`, the LAST grants Bash': head + 'tools :\n' + tail,
+    'a second key spelled `"tools":`, the LAST grants Bash': head + '"tools":\n' + tail,
+    "a second key spelled `'tools':`, the LAST grants Bash": head + "'tools':\n" + tail,
+    'a quoted inline value continued at column 0 by Bash"': '---\nname: cb-truth\ndescription: x\ntools: "WebFetchX, Read, Grep, Glob,\nBash"\n---\n\nBody.\n',
+  };
+  for (const [name, text] of Object.entries(spellings)) {
+    const defs = agentDefs().map((d) => (d.rel === 'agents/cb-truth.md' ? { ...d, text } : d));
+    const f = checkSeatRights({ skillText: skillText(), agentDefs: defs });
+    assert.ok(f.some((m) => /cb-truth/.test(m)), `${name} read green:\n${f.join('\n')}`);
+  }
 });
 
 test('a ledger row edited without its agent def is a finding (a data seat given a shell in the ledger only)', () => {
@@ -317,4 +412,12 @@ test('u2 (R2-LOW-2): the icacls page is a WRAPPED link in S3 (angle brackets), s
   const s3 = parseSafeguardLedger(refText()).S3.safeguard;
   assert.ok(s3.includes('(<' + LEARN + '>,'), 'the bare URL is wrapped as <...>');
   assert.ok(cites(s3, LEARN), 'the wrapped link is still cited as a whole link token');
+});
+
+// 29e T-29e-2 (n8): the execute row's grant cell narrowed to Read. The row's first cell still reads "execute", so the old first-cell test kept main as a shell actor.
+test('T-29e-2: a narrowed execute grant cell is a finding: main counts as a shell actor only when the grant cell names Bash or PowerShell', () => {
+  const narrowed = mutateLoad('| `Bash`/`PowerShell` | denied → no domain', '| `Read` | denied → no domain');
+  const f = checkRunSafety({ files: narrowed });
+  assert.ok(f.some((m) => /the Grants table \(references\/rails\.md\) has no `execute` grant class for main/.test(m)), f.join('\n'));
+  assert.deepEqual(checkRunSafety({ files: realFiles() }), []);
 });

@@ -19,7 +19,9 @@ const TESTS = [
   'scripts/lib/lib.test.mjs',
   'scripts/lib/conductor.test.mjs',
   'scripts/lib/conductor-links.test.mjs',
+  'scripts/lib/conductor-attended.test.mjs',
   'scripts/lib/apply-target.test.mjs',
+  'scripts/lib/shell-slot.test.mjs',
   'scripts/hooks-exec-form.test.mjs',
   'scripts/lib/ladder.test.mjs',
   'scripts/lib/dist-compare.test.mjs',
@@ -27,35 +29,46 @@ const TESTS = [
   'scripts/lib/pointer-check.test.mjs',
   'scripts/lib/derive-roots.test.mjs',
   'scripts/lib/git-env.test.mjs',
+  'scripts/lib/git-probes.test.mjs',
   'scripts/lib/git-env-census.test.mjs',
   'scripts/lib/git-spawn-room.test.mjs',
   'scripts/lib/node-options.test.mjs',
   'scripts/lib/clamp-prose.test.mjs',
   'scripts/lib/run-safety.test.mjs',
+  'scripts/lib/load-set.test.mjs',
+  'scripts/lib/reference-inventory.test.mjs',
+  'scripts/lib/dist-docs.test.mjs',
   'scripts/lib/source-set.test.mjs',
   'scripts/lib/link-check.test.mjs',
   'scripts/lib/release-shape.test.mjs',
   'scripts/lib/wave-run.test.mjs',
   'scripts/lib/test-suite.test.mjs',
   'scripts/lib/test-teardown.test.mjs',
+  'scripts/lib/repo-fs.test.mjs',
+  'scripts/lib/agy-probe.test.mjs',
+  'scripts/agy-validate.test.mjs',
   'scripts/secret-scan.test.mjs',
   'scripts/secret-gate.test.mjs',
   'scripts/release-notes.test.mjs',
   'scripts/verify-release-shape.test.mjs',
   'scripts/front-door-links.test.mjs',
   'scripts/configure.test.mjs',
+  'scripts/lib/configure-migrate.test.mjs',
+  'scripts/lib/configure-reader.test.mjs',
+  'scripts/lib/configure-toctou.test.mjs',
+  'scripts/lib/conductor-toctou.test.mjs',
   'scripts/verify.test.mjs',
 ];
 
 // A finite clock (testing.md, Determinism): a hung test would otherwise hold a runner for the 6 h job default. The NUMBERS are this room's own, sized from its measured suite:
-// TEST_TIMEOUT_MS is per test (measured 2026-10-02, 327 tests serial, 60.3 s whole suite: the slowest single test took 4.5 s, so 60 s is ~13x that, wide enough for a slower
-// runner, a macOS box or a Windows 8.3 TEMP, and still a hard stop). FILE_CLOCK_MS ends ONE file at its own wall clock (its tree is killed and the file is FAIL; measured 2026-10-09 with 23 files
-// in waves: the slowest file, secret-scan.test.mjs, took 51 s and the next, secret-gate.test.mjs, 40 s, so 300 s is ~6x), so a hang
-// before the first test, which --test-timeout never reaches, no longer waits for the whole run. SUITE_TIMEOUT_MS bounds the whole run at ~10x the measured serial suite time; every roster file runs inside it.
+// TEST_TIMEOUT_MS is per test on Node 24 and later, but Node 22 applies it to the WHOLE file, and the canon's wave-run row (.github SKILL-REPO-PATTERN.md) asks for at least 120 s:
+// its wave-run.test.mjs runs 46 to 57 s whole on a loaded box. The slowest single test here took 4.5 s (measured 2026-10-02). On 2026-11-18 the canon secret-gate test at .github 78c53e6 was cut at 120 s on all three Node 22 CI legs (duration_ms 120026.6 windows, 120109.8 ubuntu, 120026.9 macos); its local time alone is 97.3 s on Node 26, CI run 44299060104 (job 134783692932, windows node 22, commit 7e4ade4): the test step took 294 s and the job 318 s, so the file's own Node 22 time was above 120 s. The per-file print on d0cfb1f measured it (CI run 44311491675): windows node 22 185.4 s (job 134826564128), macos node 22 224.9 s (job 134826563429), ubuntu node 22 220.2 s (job 134826563450); node 24 48.4, 53.4 and 17.7 s. TEST_TIMEOUT_MS is 420000 (1.87x the worst, 224.9 s) and FILE_CLOCK_MS 480000 (2.13x; above the per-test clock, so the per-test clock answers first); SUITE_TIMEOUT_MS 600000 stays above the file clock, and the CI job's timeout-minutes 15 (900 s) stays above the suite deadline plus setup. Same-file siblings, reported by the zone chief (not measured from this room): CoalLedger and CoalMine were cut at 240 s; CoalGob runs it under 400 s and 480 s, CoalWash under 420 s, both green. FILE_CLOCK_MS ends ONE file at its own wall clock (its tree is killed and the file is FAIL; measured 2026-10-09 with 23 files
+// in waves: the slowest file, secret-scan.test.mjs, took 51 s and the next, secret-gate.test.mjs, 40 s, measured 2026-10-09; test-suite.mjs prints each file's time since 29is), so a hang
+// before the first test, which --test-timeout never reaches, no longer waits for the whole run. SUITE_TIMEOUT_MS 600000 bounds the whole run: about 2.8x the whole test step on windows node 22 (211 s, run 44311491675); every roster file runs inside it.
 // The heap cap rides the child's NODE_OPTIONS (scripts/lib/node-options.mjs EXTENDS the caller's, except that a caller's cap above 2048 is replaced by 2048: the zone's ninth
 // amendment, a runaway test child once took the box down), so every process a test starts inherits it.
-const TEST_TIMEOUT_MS = 60000;
-const FILE_CLOCK_MS = 300000;
+const TEST_TIMEOUT_MS = 420000;
+const FILE_CLOCK_MS = 480000;
 const SUITE_TIMEOUT_MS = 600000;
 
 async function main() {

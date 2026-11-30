@@ -240,3 +240,20 @@ test('CoalBoard\'s own live BLIND_KEYS/NOT_CONFIG/PENDING_KEYS ship with no stal
   for (const k of Object.keys(NOT_CONFIG)) assert.equal(typeof NOT_CONFIG[k], 'string', `NOT_CONFIG.${k} must carry a reason`);
   assert.deepEqual(PENDING_KEYS, {}, 'no pending key today -- an empty object is the correct, tested state');
 });
+
+// 30a R-036 (red first): keys are sorted by code unit, never by locale. `abX` and `aBx` are both shape-valid camelCase keys; code-unit order puts `aBx` first ('B' < 'b'), localeCompare puts `abX` first (lowercase first at tertiary strength).
+test('30a R-036: unresolved key FAILs are ordered by code unit, not by locale', () => {
+  const files = { 'README.md': 'Two stray keys: `abX` and `aBx`.\n' };
+  const { findings } = checkConfigKeys({
+    schemaKeys: ['coalboardMode'],
+    mdFiles: ['README.md'],
+    read: reader(files),
+    pending: {},
+    notConfig: {},
+    blind: {},
+  });
+  const fails = findings.filter((f) => f.level === 'FAIL');
+  assert.equal(fails.length, 2, JSON.stringify(fails));
+  assert.match(fails[0].msg, /aBx/, 'code-unit order: aBx sorts before abX');
+  assert.match(fails[1].msg, /abX/);
+});

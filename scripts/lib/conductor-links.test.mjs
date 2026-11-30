@@ -288,12 +288,36 @@ for (const [name, rel, legacy] of SHAPES) {
   });
 }
 
+// 29cx: the reader's text for the path and command keys, global only, and the staged-write rule. Pinned in the source and the dist copy alike.
+for (const [label, rel] of [['source', ['skills', 'coalboard']], ['dist', ['plugin', 'skills', 'coalboard']]]) {
+  test(`29cx (${label}): rails.md states that sastCommand, formalCommand and stagingDir are read from the global config only, with the staging containment and fallback`, () => {
+    const base = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', ...rel);
+    const body = fs.readFileSync(path.join(base, 'references', 'rails.md'), 'utf8');
+    for (const anchor of [
+      'A second EXCEPT: `sastCommand`, `formalCommand` and `stagingDir` are read from the user\'s GLOBAL config only; a project value for any of them is ignored.',
+      '`stagingDir` must also resolve inside `<project root>/.coalboard/`',
+      'falls back to `.coalboard/proposed/`, and the digest says so in one line.',
+    ]) {
+      assert.ok(body.includes(anchor), `missing anchor: ${anchor}`);
+    }
+  });
+
+  test(`29cx (${label}): steps.md refuses a non-regular file at a staged or memory name: never written through, touch nothing, tell the user`, () => {
+    const base = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', ...rel);
+    const body = fs.readFileSync(path.join(base, 'references', 'steps.md'), 'utf8');
+    const anchor = 'A file in `.coalboard/memory/` or `stagingDir` that exists as anything but a regular file is never written through; touch nothing and tell the user.';
+    assert.ok(body.includes(anchor), `missing anchor: ${anchor}`);
+  });
+}
+
 // ---- the prose half (SKILL.md's on-disk ledger): a MITIGATION the agent follows, anchored so deletion or drift fails loud.
 // An anchor catches deletion and reword, never reversal (verify.mjs / clamp-prose style); the rule's strength is prose, not a guarantee.
 for (const [label, rel] of [['source', ['skills', 'coalboard', 'SKILL.md']], ['dist', ['plugin', 'skills', 'coalboard', 'SKILL.md']]]) {
   test(`SKILL.md (${label}) carries the link rule for .coalboard/ reads, writes and deletes and the by-name memory cleanup`, () => {
-    const body = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', ...rel), 'utf8');
-    for (const anchor of ['a mitigation you follow, never a guarantee', 'before the first read, write or delete under', 'resolve `<project root>` to its real path', 'AT or BELOW `<project root>/.coalboard`', 'never one taken from a link', 'touch NOTHING and tell the user', 'then `rmdir` (never recursive)', 'remove the files THIS run created there, by name, then `rmdir` the directory only if it is a real directory and not a link', 'never `rm -r`, never a trailing-slash or `*` remove', '(removed by name)', 'if `rmdir` refuses, leave the directory and say so', 'node scripts/apply-target.mjs <project root> <each target>', 'a REFUSE target (a link, outside the project, or unresolvable)', 'so "apply all" never covers it', 'write only OK targets', 'a local process that plants a link in that gap is outside what the check stops','write NO live file and courier the fixes']) {
+    // 28b: the anchors follow the text into the load set of the same tree (SKILL.md, references/steps.md, references/rails.md), source or dist alike.
+    const base = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', ...rel.slice(0, -1));
+    const body = ['SKILL.md', 'references/steps.md', 'references/rails.md'].map((f) => fs.readFileSync(path.join(base, f), 'utf8')).join('\n');
+    for (const anchor of ['a mitigation you follow, never a guarantee', 'before the first read, write or delete under', 'resolve `<project root>` to its real path', 'AT or BELOW `<project root>/.coalboard`', 'never one taken from a link', 'touch NOTHING and tell the user', 'then `rmdir` (never recursive)', 'remove the files THIS run created there, by name, then `rmdir` the directory only if it is a real directory and not a link', 'never `rm -r`, never a trailing-slash or `*` remove', '(removed by name)', 'if `rmdir` refuses, leave the directory and say so', 'node <skill folder>/scripts/apply-target.mjs --targets-file .coalboard/memory/apply-targets.json', 'if `.coalboard/memory/apply-targets.json` exists as anything but a regular file, touch NOTHING and tell the user', 'a regular file there is removed by name', 'a backslash exits 2','forward slashes in `root` and every target', 'or the checker exits 2','a REFUSE target (one of four reasons: a link, outside the project, unresolvable, or `name`, a trailing dot or space or a drive prefix)', 'so "apply all" never covers it', 'write only OK targets', 'a local process that plants a link in that gap is outside what the check stops','write NO live file and courier the fixes']) {
       assert.ok(body.includes(anchor), `missing anchor: ${anchor}`);
     }
   });

@@ -64,7 +64,6 @@ export const BLIND_KEYS = {
 
 export const NOT_CONFIG = {
   agentId: 'the Claude Code platform worker identifier for a spawned lens/sub, named throughout SKILL.md and references/failure-modes.md, references/opinion-board.md, references/platform-cc.md — never a .coalboard.json key',
-  insideFolder: 'a function in hooks/coalboard-conductor.js (the contained project-config read, 2.8.3), named in SECURITY.md by the SkillSpector Last-scan paragraph the deputy supplies — never a .coalboard.json key.',
 };
 
 // SURFACES — chosen by MEASUREMENT, each in/out with its reason.
@@ -382,7 +381,8 @@ export function checkConfigKeys({
   }
 
   // THE CHECK. A named token must resolve, or be declared.
-  for (const [tok, files] of [...seen].sort((a, b) => a[0].localeCompare(b[0]))) {
+  // 30a R-036: code-unit order, never localeCompare (node/runtime.md section 9): the FAIL order must not vary by locale.
+  for (const [tok, files] of [...seen].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
     if (known.has(tok)) continue;
     if (tableReported.has(tok)) continue;
     if (Object.hasOwn(notConfig, tok)) continue;

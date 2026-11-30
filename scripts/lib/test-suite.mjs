@@ -17,7 +17,7 @@
 // roster does not list (it would silently never run). Node builtins plus ./wave-run.mjs only (Phoenix #2).
 import fs from 'node:fs';
 import path from 'node:path';
-import { runWaves, STATUS } from './wave-run.mjs';
+import { runWaves, skippedLines, STATUS } from './wave-run.mjs';
 
 // The roster against the disk, both directions. Returns the problems (empty = in sync).
 export function driftProblems(repo, tests, dirs = ['scripts', 'scripts/lib']) {
@@ -42,9 +42,16 @@ export async function runSuite({ repo, tests, limits, env = process.env, serial 
     for (const p of problems) err(`test runner: ${p}`);
     return 1;
   }
+  // Per-file wall time (29is): the canon runWaves reports each file's start and exit; the room times a file here and prints it as the file finishes,
+  // so a CI log names the slowest file (a passing file prints no time of its own).
+  const started = new Map();
+  const onEvent = (ev) => {
+    if (ev.type === 'start') started.set(ev.file, Date.now());
+    else if (ev.type === 'exit' && started.has(ev.file)) out(`time ${ev.file} ${((Date.now() - started.get(ev.file)) / 1000).toFixed(1)} s`);
+  };
   let run;
   try {
-    run = await runWaves({ files: tests, cwd: repo, env, serial, ...limits });
+    run = await runWaves({ files: tests, cwd: repo, env, serial, onEvent, ...limits });
   } catch (e) {
     err(`test runner: the suite did not run — ${e && e.message ? e.message : 'error'}`);
     return 1;
@@ -54,6 +61,7 @@ export async function runSuite({ repo, tests, limits, env = process.env, serial 
     out(`${r.status} ${r.name}: ${r.reason}`);
     if (r.stdout || r.stderr) err(`--- ${r.name} (${r.status}) ---\n${r.stdout ?? ''}${r.stderr ?? ''}`);
   }
+  for (const line of skippedLines(run.results)) out(line);
   out(run.summary.line);
   return run.exitCode;
 }

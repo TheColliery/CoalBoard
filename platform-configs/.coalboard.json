@@ -17,7 +17,7 @@
 
   // ## What happens when a critical (error-not-allowed) task is detected. EXPENSIVE (3-4 agents) → default ASK each
   // ## time. ask = per-instance consent (shows why-flagged + an est. token cost, you approve before the board runs);
-  // ## auto = standing opt-in (convene without asking); off = never convene (the board's master off-switch).
+  // ## auto = standing opt-in (convene without asking when a user can answer; with no session-start line, asks as ask does); off = never convene (the board's master off-switch).
   // # Setting type: String (ask, auto, off)
   // # Default value: ask
   "coalboardMode": "ask",
@@ -139,8 +139,8 @@
     "nasa":     { "data": "opus",   "truth": "fable",  "feeling": "opus",   "adversary": "fable" }
   },
 
-  // ## Consent to seat Fable 5, the TOP lens rung. Fable is real-money on lower plans (metered credit) but within the
-  // ## weekly Fable cap on Max / Team-Premium (no extra money). Because the skill cannot know your plan, at high/nasa
+  // ## Consent to seat Fable (the fable alias, Claude Code's default Fable model), the TOP lens rung. On Max it is within the separate weekly
+  // ## Fable limit, then usage credits if they are on; on other plans and seat tiers it can bill to usage credits. Because the skill cannot know your plan, at high/nasa
   // ## (the only rigors that seat fable) a consent box fires BEFORE the fable seats spawn, showing the exact fable
   // ## count (1 at high, 2 at nasa) + a rough ~est token/credit cost. Options: once (this run) · always (this project —
   // ## writes "always" here) · no (fall to the highest non-fable tier, opus). Set it directly to skip the box:
@@ -198,6 +198,7 @@
   // ## does a model security-review instead. Present = run it (present-use / absent-degrade, never hard-require).
   // # Setting type: String (a shell command, or "" for none)
   // # Default value: "" (model security-review, no external tool required)
+  // # Read from the GLOBAL config only; a project value is ignored.
   "sastCommand": "",
 
   // ## Ground-truth verification beyond example tests (non-model evidence beats a correlated vote): property-based +
@@ -220,6 +221,7 @@
   // ## present-use / absent-degrade, like sastCommand). Typically used only at rigor:nasa.
   // # Setting type: String (a shell command, or "" for none)
   // # Default value: "" (no formal tool; the board's debate + ground-truth gates apply)
+  // # Read from the GLOBAL config only; a project value is ignored.
   "formalCommand": "",
 
   // ## Require the SECOND consent gate — the staged diff + a warning for any irreversible side-effect (a migration,
@@ -234,6 +236,7 @@
   // ## files until verify passes AND you approve the diff — discarding this dir rolls back every staged FILE change.
   // # Setting type: String (a project-relative path)
   // # Default value: .coalboard/proposed/
+  // # Read from the GLOBAL config only; a project value is ignored. Must resolve inside .coalboard/.
   "stagingDir": ".coalboard/proposed/",
 
   // ─── strictness preset (bundles the keys above; individual keys override) ───

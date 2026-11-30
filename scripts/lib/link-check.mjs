@@ -5,11 +5,12 @@
 //
 // Exported pure pieces: slug, renderInline, anchorsFor, checkFile, Anchorer -- tests
 // import these directly. `main()` is guarded so importing this file never runs the CLI.
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { gitEnv } from './git-env.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+// 30a class (i): the git call here carries a NAMED deadline (node/runtime.md; coding-style item 6). CB_LINK_CHECK_GIT_TIMEOUT_MS may only SHORTEN
+// the 30 s default (gitDeadlineMs in git-probes.mjs caps it); it is read inside main, after the helper loads.
 
 // step 2 keep-set, exactly as THE RULE states it: \p{Alphabetic} | \p{M} | \p{Nd} |
 // \p{Pc} | \p{Join_Control} | U+0020 SPACE | U+002D HYPHEN-MINUS. Everything else is
@@ -238,14 +239,15 @@ function isExcluded(relPath) {
 // Scrubbed here so the scan always targets the directory it was actually asked to scan.
 // CodeRabbit PR 19 comment 4045387940.
 // The whole GIT_* family is stripped (CWK-133: gitEnv()), not the three keys first named here.
-const GIT_ENV_SCRUBBED = gitEnv();
-
-function listTrackedMarkdown(repoRoot) {
-  const out = execFileSync('git', ['ls-files', '*.md'], { cwd: repoRoot, encoding: 'utf8', env: GIT_ENV_SCRUBBED });
-  return out.split(/\r?\n/).filter(Boolean);
+// 30a class (i): WHY git did not list the files, named. node/runtime.md section 1: the git helper is a local lib, imported DYNAMICALLY where it is used.
+function describeGitFailure(err, deadlineMs) {
+  if (err.code === 'ETIMEDOUT') return `git timed out after ${deadlineMs} ms and was killed`;
+  if (err.signal) return `git was killed by signal ${err.signal}`;
+  if (err.code === 'ENOENT') return 'git is not installed here (ENOENT)';
+  return `git failed${typeof err.status === 'number' ? ` with exit ${err.status}` : ''} (${err.code || err.message})`;
 }
 
-export function main(argv = process.argv.slice(2)) {
+export async function main(argv = process.argv.slice(2)) {
   const repoRoot = process.cwd();
   let files;
   if (argv.length > 0) {
@@ -254,13 +256,22 @@ export function main(argv = process.argv.slice(2)) {
     // straight at scripts/fixtures/link-check/*.md without them vanishing first.
     files = argv;
   } else {
+    let gitProbes;
     try {
-      files = listTrackedMarkdown(repoRoot).filter((f) => !isExcluded(f));
+      gitProbes = await import(pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), 'git-probes.mjs')).href);
     } catch (err) {
-      // Degrade VISIBLY -- never a silent green when git is unavailable (no-external-
+      console.log(`link-check: FAIL git-probes: scripts/lib/git-probes.mjs failed to load (${String(err.message).split('\n')[0]}); no file was scanned`);
+      process.exitCode = 1;
+      return;
+    }
+    const deadlineMs = gitProbes.gitDeadlineMs(process.env.CB_LINK_CHECK_GIT_TIMEOUT_MS);
+    try {
+      files = gitProbes.gitLsTrackedMarkdown(repoRoot, deadlineMs).split(/\r?\n/).filter(Boolean).filter((f) => !isExcluded(f));
+    } catch (err) {
+      // Degrade VISIBLY -- never a silent green when git is unavailable or does not answer in time (no-external-
       // assumption's own converse: we do not require git, but we never pretend a scan
-      // ran when it could not).
-      console.log(`link-check: git unavailable, cannot enumerate tracked markdown files (${err.code || err.message})`);
+      // ran when it could not). The cause is named, never a generic "unavailable".
+      console.log(`link-check: ${describeGitFailure(err, deadlineMs)}, cannot enumerate tracked markdown files`);
       process.exitCode = 1;
       return;
     }
@@ -300,5 +311,8 @@ function isMainModule() {
 }
 
 if (isMainModule()) {
-  main();
+  main().catch((err) => { // a throw past main's own handling is still a named FAIL, never a stack trace
+    console.log(`link-check: FAIL ${err && err.message ? err.message : err}`);
+    process.exitCode = 1;
+  });
 }
