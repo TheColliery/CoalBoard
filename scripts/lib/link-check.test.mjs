@@ -298,3 +298,25 @@ test('checkFile: a malformed percent-encoded anchor is a finding, never a crash 
   assert.equal(findings.length, 1);
   assert.equal(findings[0].reason, 'malformed percent-encoding in anchor');
 });
+import { copyFileSync as copyFile30a } from 'node:fs';
+
+// 30a class (i) and (ii), red first. (i): a git enumeration that runs past its deadline exits 1 NAMING the timeout. The deadline is the CLI's own env override, read only by this witness (CB_LINK_CHECK_GIT_TIMEOUT_MS).
+const LINK_CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'link-check.mjs');
+test('link-check (30a class i): a git that runs past its deadline exits 1 and names the timeout', () => {
+  const r = spawnSync(process.execPath, [LINK_CLI], { cwd: path.resolve(path.dirname(LINK_CLI), '..', '..'), encoding: 'utf8', env: { ...process.env, CB_LINK_CHECK_GIT_TIMEOUT_MS: '1' }, timeout: 120000 });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /timed out/, 'the cause is named: ' + r.stdout);
+});
+
+// (ii), red first: a copy of link-check.mjs alone (no git-env.mjs beside it) fails by its own FAIL line and a non-zero exit, never a link-time crash.
+test('link-check (30a class ii): a copy alone, with its lib missing, prints a FAIL line and exits 1 with no module-load crash', () => {
+  const sb = mkdtempSync(path.join(tmpdir(), 'cb-link-alone-'));
+  try {
+    const cp = path.join(sb, 'link-check.mjs');
+    copyFile30a(LINK_CLI, cp);
+    const r = spawnSync(process.execPath, [cp], { cwd: sb, encoding: 'utf8', env: { ...process.env }, timeout: 60000 });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /^link-check: FAIL/m, 'a named FAIL line: ' + r.stdout);
+    assert.doesNotMatch(r.stdout + r.stderr, /ERR_MODULE_NOT_FOUND/);
+  } finally { removeTree(sb); }
+});

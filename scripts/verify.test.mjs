@@ -396,3 +396,36 @@ test('CWK-136 control: the same tree with nothing planted passes the census line
   assert.match(r.stdout, /ok {3}git spawn census: every one of \d+ git spawn\(s\)/);
   assert.doesNotMatch(r.stdout, /FAIL git spawn census/);
 });
+
+// 30a class (i), red first: verify.mjs's own pointer gate, under a 1 ms git deadline (CB_VERIFY_GIT_TIMEOUT_MS, read only by this witness), must FAIL NAMING the timeout, never print the SKIPPED line as a pass.
+const VERIFY_CLI = path.join(root, 'scripts', 'verify.mjs');
+test('verify (30a class i): a git that runs past its deadline FAILs the pointer gate naming the timeout, and never reports it SKIPPED', () => {
+  const r = spawnSync(process.execPath, [VERIFY_CLI], { cwd: root, encoding: 'utf8', env: { ...process.env, CB_VERIFY_GIT_TIMEOUT_MS: '1' }, timeout: 240000 });
+  const out = r.stdout + r.stderr;
+  assert.match(out, /FAIL pointer check[^\n]*timed out/, 'the timeout is a named FAIL: ' + out.slice(0, 800));
+  assert.doesNotMatch(out, /SKIPPED this run/, 'a timeout is never the named skip');
+  assert.match(r.stdout, /VERIFY: FAIL/);
+});
+
+// (i) control, passes on main: git ABSENT keeps the named SKIP (the one case the ruling leaves a skip).
+test('verify (30a class i control): git absent keeps the named SKIP and the pointer gate does not FAIL', () => {
+  const r = spawnSync(process.execPath, [VERIFY_CLI], { cwd: root, encoding: 'utf8', env: { PATH: '', SystemRoot: process.env.SystemRoot || '' }, timeout: 240000 });
+  const out = r.stdout + r.stderr;
+  assert.match(out, /SKIPPED this run/, out.slice(0, 800));
+  assert.doesNotMatch(out, /FAIL pointer check/);
+});
+
+// (ii), red first: verify.mjs copied ALONE into an empty tree (no lib beside it) prints its own FAIL lines and the VERIFY summary, never a link-time crash.
+test('verify (30a class ii): verify.mjs copied alone (no lib beside it) prints named FAIL lines and the summary, never ERR_MODULE_NOT_FOUND', () => {
+  const sb = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-verify-alone-'));
+  try {
+    fs.mkdirSync(path.join(sb, 'scripts'));
+    fs.copyFileSync(VERIFY_CLI, path.join(sb, 'scripts', 'verify.mjs'));
+    const r = spawnSync(process.execPath, [path.join(sb, 'scripts', 'verify.mjs')], { cwd: sb, encoding: 'utf8', env: { ...process.env }, timeout: 240000 });
+    const out = r.stdout + r.stderr;
+    assert.equal(r.status, 1, out.slice(0, 800));
+    assert.match(r.stdout, /^FAIL /m, 'a named FAIL line');
+    assert.match(r.stdout, /VERIFY: FAIL/, 'the summary prints');
+    assert.doesNotMatch(out, /ERR_MODULE_NOT_FOUND/);
+  } finally { removeTree(sb); }
+});
