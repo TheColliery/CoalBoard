@@ -144,6 +144,7 @@ test('deriveRootSets: a git killed by a signal (status null) is a FAIL, never "n
     process.env.PATH = bin + path.delimiter + savedPath;
     const r = walk(dir, path.dirname(dir));
     assert.equal(r.ok, false, 'a killed git must not be read as an answer');
+    assert.equal(r.reason, 'killed', 'a signal kill is named as a kill (30a LOW-2; POSIX leg, skipped on Windows)');
     assert.equal(r.fed, 1, 'it bails on the first entry');
   } finally {
     process.env.PATH = savedPath;
@@ -249,4 +250,16 @@ test('deriveRootSets (30a class i): a git that is absent reports reason absent (
     removeTree(empty);
     removeTree(path.dirname(dir));
   }
+});
+
+// 30a-rev2 LOW-4: the "not a git repository" half of the named SKIP has its own witness (the "git absent" half is above).
+test('30a LOW-4: a plain directory with no repository above it reports reason absent (the named SKIP, not a FAIL)', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cwk-plain30a-'));
+  t.after(() => removeTree(root));
+  const dir = path.join(root, 'plain');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'file.txt'), 'x');
+  const r = deriveRootSets(dir, root);
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'absent', 'a tree that is not a repository is the named SKIP');
 });
