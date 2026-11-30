@@ -36,7 +36,7 @@ The clean `plugin/` distribution is generated from source by `node scripts/build
 ---
 
 <!-- version-transition: SkillSpector scan—the re-scan is automatic when this room's version is bumped (gated by a baseline diff), not a maintainer command; a genuinely new attack surface is a second trigger, by hand. Bump the version/score/date/commit below only after a real re-scan. -->
-## 🔬 Independent Scanning — NVIDIA SkillSpector
+## 🔬 Independent Scanning: NVIDIA SkillSpector
 
 CoalBoard is evaluated against [NVIDIA SkillSpector](https://github.com/NVIDIA/skillspector), run locally via `uvx` (no install), static stage only (`--no-llm`).
 
@@ -62,7 +62,7 @@ Earlier scans are in this file's git history. Scanning is event-driven (this rep
 
 ---
 
-## 🔐 Security by Design — the Board
+## 🔐 Security by Design: the Board
 
 The board is built so that reviewing untrusted work cannot harm the host:
 
