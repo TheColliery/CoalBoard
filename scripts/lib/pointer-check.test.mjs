@@ -621,7 +621,9 @@ test('classifyCheckIgnoreResult: 29eb -- status 1 with an EOF error fails as a P
 test('classifyCheckIgnoreResult: 29eb -- status null with an error is the spawn failure, and a signal is named', () => {
   const v = classifyCheckIgnoreResult({ error: new Error('spawnSync git ETIMEDOUT'), status: null, signal: 'SIGTERM', stdout: '', stderr: '' });
   assert.equal(v.ok, false);
-  assert.match(v.message, /failed to spawn \(signal SIGTERM\): spawnSync git ETIMEDOUT/);
+  // 30a class (i) amendment of this expectation: a child that carries a signal was KILLED, and the ruling says a killed child is never named as a spawn failure.
+  assert.match(v.message, /killed by signal SIGTERM/);
+  assert.doesNotMatch(v.message, /failed to spawn/);
 });
 
 test('classifyCheckIgnoreResult: r24c -- EPIPE beside status 128 names the EXIT, not a spawn failure (POSIX pipe race)', () => {
@@ -815,4 +817,32 @@ test('classifyCheckIgnoreResult: a null status with no error and no signal names
   const v = classifyCheckIgnoreResult({ status: null, signal: null, error: undefined, stdout: null, stderr: null });
   assert.equal(v.ok, false);
   assert.match(v.message, /no status and no error -- unrecognized shape$/);
+});
+
+// 30a class (i), red first: a killed or timed-out check-ignore is named as a timeout, never as a spawn failure; and a dot-dir root git cannot answer for is a FAIL, never a silent drop.
+import { classifyCheckIgnoreResult as classify30a } from './pointer-check.mjs';
+test('30a class i: a check-ignore that ETIMEDOUT is named as a timeout, never "failed to spawn"', () => {
+  const v = classify30a({ status: null, signal: 'SIGKILL', error: Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }), stdout: '', stderr: '' });
+  assert.equal(v.ok, false);
+  assert.match(v.message, /timed out/);
+  assert.doesNotMatch(v.message, /failed to spawn/);
+});
+test('30a class i: a check-ignore killed by a signal is named as killed, never "failed to spawn"', () => {
+  const v = classify30a({ status: null, signal: 'SIGTERM', stdout: '', stderr: '' });
+  assert.equal(v.ok, false);
+  assert.match(v.message, /killed/);
+  assert.doesNotMatch(v.message, /failed to spawn/);
+});
+test('30a class i: a dot-dir root git cannot answer for is a FAIL naming the timeout, never a silent drop', () => {
+  const findings = checkPointers({
+    surfaces: [{ label: 'README.md', text: 'See `.claude/coal/state.json`.' }],
+    ourRoots: new Set(['scripts']),
+    ignoredRoots: new Set(),
+    resolve: (p) => (p === '.claude' ? 'timeout' : 'missing'),
+    pending: [],
+  });
+  const fails = findings.filter((f) => f.level === 'FAIL');
+  assert.equal(fails.length, 1, JSON.stringify(findings));
+  assert.match(fails[0].msg, /timed out/);
+  assert.match(fails[0].msg, /\.claude/);
 });

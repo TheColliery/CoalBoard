@@ -357,8 +357,18 @@ export const PENDING_POINTERS = [
 // The status decides first (29eb, the flock shape of CoalFace 888fa04): a null status is the spawn failure, a status other
 // than 0 or 1 is git's own answer, and a 0 or 1 that arrives with a write-side error is a PARTIAL answer. A pipe error beside
 // a real exit is the child answering first (the r24c race, measured: EOF beside 128), so the exit is named, not the error.
+// 30a class (i): a resolve() answer that git could not give ('timeout' or 'failed') is a FAIL that names its cause, never a file-state answer
+// ('untracked' or 'missing') that would silently drop the citation. The caller reports it; nothing is skipped.
+export const RESOLVE_FAULTS = new Set(['timeout', 'failed']);
+function resolveFaultMsg(state, what) {
+  return `pointer check could not ask git whether \`${what}\` is tracked (${state === 'timeout' ? 'git timed out and was killed' : 'git failed'}) -- the gate cannot judge this citation`;
+}
+
 export function classifyCheckIgnoreResult(ci) {
+  // 30a class (i): a child that was killed or timed out is named as such, never as a spawn failure.
   if (ci.status === null || ci.status === undefined) {
+    if (ci.error && ci.error.code === 'ETIMEDOUT') return { ok: false, message: `git check-ignore --stdin timed out and was killed (${ci.error.message}) -- no answer` };
+    if (ci.signal) return { ok: false, message: `git check-ignore --stdin was killed by signal ${ci.signal} before it answered -- no answer` };
     const signalNote = ci.signal ? ` (signal ${ci.signal})` : '';
     return { ok: false, message: `git check-ignore --stdin failed to spawn${signalNote}: ${ci.error ? ci.error.message : 'no status and no error -- unrecognized shape'}` };
   }
@@ -543,7 +553,7 @@ export function checkPointers({
   // this only removes redundancy WITHIN one run), so a root name pays exactly one
   // subprocess however many surfaces cite it. `.github` is excluded by name before this
   // cache is ever consulted (see the admission check below), so it never occupies a slot.
-  const dotDirRootCache = new Map(); // first-segment -> boolean tracked
+  const dotDirRootCache = new Map(); // first-segment -> resolve() state (tracked, untracked, missing, timeout or failed)
   const dotDirRootsSeen = new Set();     // every dot-dir root NAME encountered, incl. .github
   const dotDirRootsAdmitted = new Set(); // roots that passed BOTH not-.github and TRACKED
   let dotDirCited = 0;   // citations under an admitted root that reached `cited.add`
@@ -628,12 +638,16 @@ export function checkPointers({
       if (isDotDir) {
         dotDirRootsSeen.add(first);
         if (first === '.github') continue;
-        let tracked = dotDirRootCache.get(first);
-        if (tracked === undefined) {
-          tracked = resolve(first) === 'tracked';
-          dotDirRootCache.set(first, tracked);
+        let state = dotDirRootCache.get(first);
+        if (state === undefined) {
+          state = resolve(first);
+          dotDirRootCache.set(first, state);
         }
-        if (!tracked) continue;
+        if (RESOLVE_FAULTS.has(state)) { // 30a class (i): git could not answer, so the root is a FAIL, never silently dropped
+          findings.push({ level: 'FAIL', msg: resolveFaultMsg(state, `${first}/`) + ` -- cited by ${s.label}` });
+          continue;
+        }
+        if (state !== 'tracked') continue;
         dotDirRootsAdmitted.add(first);
       }
 
@@ -686,6 +700,10 @@ export function checkPointers({
       }
 
       const state = resolve(rel);
+      if (RESOLVE_FAULTS.has(state)) { // 30a class (i): git could not answer, so this is a FAIL, never a file-state verdict
+        findings.push({ level: 'FAIL', msg: resolveFaultMsg(state, tok) });
+        continue;
+      }
       if (state === 'tracked') continue;
       if (pending.some((p) => p && p.path === rel)) continue;
       if (state === 'untracked') {

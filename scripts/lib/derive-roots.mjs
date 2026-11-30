@@ -41,7 +41,18 @@ function childEnv(ceiling, home) {
   return { ...gitEnv(ceiling), GIT_CONFIG_NOSYSTEM: '1', HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: xdg, TMPDIR: tmp, TMP: tmp, TEMP: tmp }; // NOSYSTEM: the machine's own git config cannot move a sandboxed walk either (18e2)
 }
 
-export function deriveRootSets(dir, sandboxHome) {
+// 30a class (i): WHY a git call did not answer, named. 'absent' (no git on PATH, or no repository here) is the one case the caller reports as a
+// named SKIP; 'timeout', 'killed' and 'failed' are FAILURES, never a skip and never "not ignored".
+function failureReason(res) {
+  if (res.error && res.error.code === 'ETIMEDOUT') return 'timeout';
+  if (res.signal) return 'killed';
+  if (res.error && res.error.code === 'ENOENT') return 'absent';
+  if (res.error) return 'failed';
+  if (res.status === 128 && /not a git repository/i.test(String(res.stderr || ''))) return 'absent';
+  return 'failed';
+}
+
+export function deriveRootSets(dir, sandboxHome, timeoutMs = CHECK_IGNORE_TIMEOUT_MS) {
   const entries = fs.readdirSync(dir, { withFileTypes: true });
   let fed = 0;
   const ourRoots = new Set();
@@ -49,8 +60,8 @@ export function deriveRootSets(dir, sandboxHome) {
   for (const e of entries) {
     fed++; // counted BEFORE the git call, so a mid-loop bail reports what was actually
             // visited, never the full directory size assumed
-    const res = spawnSync('git', ['check-ignore', '--quiet', '--', e.name], { cwd: dir, env: childEnv(path.dirname(dir), sandboxHome), timeout: CHECK_IGNORE_TIMEOUT_MS, killSignal: 'SIGKILL' });
-    if (res.error || (res.status !== 0 && res.status !== 1)) return { ok: false, fed };
+    const res = spawnSync('git', ['check-ignore', '--quiet', '--', e.name], { cwd: dir, env: childEnv(path.dirname(dir), sandboxHome), timeout: timeoutMs, killSignal: 'SIGKILL', encoding: 'utf8' });
+    if (res.error || (res.status !== 0 && res.status !== 1)) return { ok: false, fed, reason: failureReason(res) };
     if (res.status === 0) ignoredRoots.add(e.name);
     else if (!e.name.startsWith('.')) ourRoots.add(e.name);
   }

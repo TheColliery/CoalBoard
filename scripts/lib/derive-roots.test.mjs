@@ -224,3 +224,29 @@ test('deriveRootSets (18e2): XDG_CONFIG_HOME in the caller environment never rea
   assert.ok(out.ours.includes('tracked-dir'), 'the host XDG ignore file must not reach git inside the sandbox');
   assert.ok(!out.ignored.includes('tracked-dir'));
 });
+
+// 30a class (i), red first: a deadline is a FAILURE that names its cause, never an answer; only a git that is absent (or no repository) keeps the named SKIP.
+test('deriveRootSets (30a class i): a git that runs past its deadline reports reason timeout, never a set and never a skip', () => {
+  const dir = makeRepo();
+  try {
+    const r = deriveRootSets(dir, path.dirname(dir), 1);
+    assert.equal(r.ok, false, 'a timed-out git is not an answer');
+    assert.equal(r.reason, 'timeout', 'the cause is named');
+  } finally { removeTree(path.dirname(dir)); }
+});
+
+test('deriveRootSets (30a class i): a git that is absent reports reason absent (the one case that keeps the named SKIP)', () => {
+  const dir = makeRepo();
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'cwk-nogit30a-'));
+  const savedPath = process.env.PATH;
+  try {
+    process.env.PATH = empty;
+    const r = deriveRootSets(dir, path.dirname(dir));
+    assert.equal(r.ok, false);
+    assert.equal(r.reason, 'absent');
+  } finally {
+    process.env.PATH = savedPath;
+    removeTree(empty);
+    removeTree(path.dirname(dir));
+  }
+});
