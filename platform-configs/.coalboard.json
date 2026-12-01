@@ -3,9 +3,9 @@
   // Every key is validated against scripts/lib/config-schema.mjs (verify.mjs checks it — a typo'd key = fail loud).
   //
   // CoalBoard is OFF ~90% of the time. It convenes only on the error-not-allowed slice (security/crypto, DB/
-  // financial migrations, high-precision math) WITH your consent. Its honest guarantees are BOUNDED COST
+  // financial migrations, high-precision math) WITH your consent. It aims at BOUNDED COST
   // (no whack-a-mole token-bleed) + ZERO-BREAKAGE (work is staged; the agent is told to leave live files alone until
-  // you approve, a rule it follows, not a code gate). It IMPROVES correctness; it does NOT claim a reliability number.
+  // you approve, a rule it follows, not a code gate, and not always held). It IMPROVES correctness; it does NOT claim a reliability number.
   //
   // To customize: copy this file to ~/.claude/.coalboard.json (global) or <project>/.claude/coal/coalboard.json
   // (per-project, overrides global per key -- EXCEPT the consent keys "coalboardMode" and "updateMode": a project
