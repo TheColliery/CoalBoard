@@ -2,6 +2,19 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
+## [2.9.25] - 2026-12-02
+
+Apply-gate claims name the agent's rule and its counts
+
+### Fixed
+- The README opening line no longer says you sign off before anything touches your files; it names the final apply question and says the agent follows that rule.
+- The README consent paragraph names the same gate as a rule the agent follows, not a code gate.
+- The README Stage → consent → apply item carries the measured counts with their limits, and says the rule is not closed by text.
+- The README Zero-dependency line says the hook is offline, a convened data lens may fetch public pages, and the self-update check goes online.
+- PRIVACY.md's propose-never-execute bullet names the staging gate as a rule the agent follows, with a pointer to the counts.
+- `plugin-src/README.md` (ships as `plugin/README.md`): the two sentences that said a fix reaches your files only after approval now say the agent follows that rule.
+- The skill description and the plugin and marketplace descriptions: the word "offline" is dropped, since the data lens can fetch public pages; the hook itself makes no network call.
+
 ## [2.9.24] - 2026-11-28
 
 Earlier backups are reported; a stamp's temp is cleaned only by its run
