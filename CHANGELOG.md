@@ -10,10 +10,13 @@ Apply-gate claims name the agent's rule and its counts
 - The README opening line no longer says you sign off before anything touches your files; it names the final apply question and says the agent follows that rule.
 - The README consent paragraph names the same gate as a rule the agent follows, not a code gate.
 - The README Stage → consent → apply item carries the measured counts with their limits, and says the rule is not closed by text.
-- The README Zero-dependency line says the hook is offline, a convened data lens may fetch public pages, and the self-update check goes online.
+- The README Zero-dependency line says the hook is offline, a convened data lens may fetch public pages, and the self-update check goes online, with the realtime seat and the alert-list GET named.
 - PRIVACY.md's propose-never-execute bullet names the staging gate as a rule the agent follows, with a pointer to the counts.
 - `plugin-src/README.md` (ships as `plugin/README.md`): the two sentences that said a fix reaches your files only after approval now say the agent follows that rule.
 - The skill description and the plugin and marketplace descriptions: the word "offline" is dropped, since the data lens can fetch public pages; the hook itself makes no network call.
+- The commented factory config `platform-configs/.coalboard.json`, which the README and `configure` point to, says the same at prose strength: its two unconditional lines now name the agent rule.
+- The apply-rule sentences name the skill's own named writes as their exception, in README, PRIVACY.md and plugin-src/README.md.
+- The README figure for `claude -p --safe-mode` says no board can convene in that mode, and gives the first-fix-commit arm (0 of 3).
 
 ## [2.9.24] - 2026-11-28
 

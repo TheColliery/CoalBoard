@@ -1,6 +1,6 @@
 # CoalBoard plugin
 
-CoalBoard is a consensus and debate board for hard, error-sensitive tasks. It convenes several independent lenses in parallel on a task that matches its triggers, on an explicit `/coalboard`, or when you pick "ask CB" from the opinion lane. A judge synthesizes their findings on inputs it has checked. Any proposed change is staged in `.coalboard/proposed/`, and the skill tells the agent that a staged fix reaches your files only after you answer the final apply question: a rule the agent follows, not a code gate.
+CoalBoard is a consensus and debate board for hard, error-sensitive tasks. It convenes several independent lenses in parallel on a task that matches its triggers, on an explicit `/coalboard`, or when you pick "ask CB" from the opinion lane. A judge synthesizes their findings on inputs it has checked. Any proposed change is staged in `.coalboard/proposed/`, and the skill tells the agent that a staged fix reaches your files only after you answer the final apply question, apart from the skill's own named writes (see Data handling): a rule the agent follows, not a code gate.
 
 Its limits:
 
@@ -61,7 +61,7 @@ The policy is in [PRIVACY.md](https://github.com/TheColliery/CoalBoard/blob/main
 ## Example uses
 
 1. **`/coalboard` on a hard problem.** The board convenes lenses on the task and returns a judged verdict. The skill tells the agent to stage any fix in `.coalboard/proposed/` and to ask for your decision before anything reaches a live file; the agent follows that rule, and no code enforces it.
-2. **`/coalboard` on a named file or a whole repository, as an audit.** It runs the audit procedure, with its scope confirmed first, and writes a report to `.coalboard/reports/`. It changes no live file unless you choose to apply a fix.
+2. **`/coalboard` on a named file or a whole repository, as an audit.** It runs the audit procedure, with its scope confirmed first, and writes a report to `.coalboard/reports/`. It changes no live file unless you choose to apply a fix, apart from the skill's own named writes (see Data handling).
 3. **The opinion lane ("ask CB").** When the agent is about to ask you to settle a decision, it can offer an "ask CB" option, marked with its cost. Choosing it convenes the lenses on that decision. It writes no file, and it never convenes on its own.
 4. **`/coalboard:stats`.** It prints a table of this session's boards, lenses, verdicts and staged changes, with approximate token spend. It changes no file.
 5. **`/coalboard:update`.** It checks for a newer tagged version and offers the update. It installs nothing.

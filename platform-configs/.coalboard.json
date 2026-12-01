@@ -4,8 +4,8 @@
   //
   // CoalBoard is OFF ~90% of the time. It convenes only on the error-not-allowed slice (security/crypto, DB/
   // financial migrations, high-precision math) WITH your consent. Its honest guarantees are BOUNDED COST
-  // (no whack-a-mole token-bleed) + ZERO-BREAKAGE (work is staged, never touches live files until verified +
-  // approved). It IMPROVES correctness; it does NOT claim a reliability number.
+  // (no whack-a-mole token-bleed) + ZERO-BREAKAGE (work is staged; the agent is told to leave live files alone until
+  // you approve, a rule it follows, not a code gate). It IMPROVES correctness; it does NOT claim a reliability number.
   //
   // To customize: copy this file to ~/.claude/.coalboard.json (global) or <project>/.claude/coal/coalboard.json
   // (per-project, overrides global per key -- EXCEPT the consent keys "coalboardMode" and "updateMode": a project
@@ -232,8 +232,8 @@
   // ← rigor-preset-controlled: LEFT COMMENTED so the preset can set it. Uncomment ONLY to FORCE (overrides rigor).
   // "applyConsent": true,
 
-  // ## The staging sandbox path (relative to the project) where the board writes its proposal. Nothing reaches live
-  // ## files until verify passes AND you approve the diff — discarding this dir rolls back every staged FILE change.
+  // ## The staging sandbox path (relative to the project) where the board writes its proposal. The agent is told to leave live
+  // ## files alone until verify passes and you approve the diff, a rule it follows, not a code gate; discarding this dir rolls back every staged FILE change.
   // # Setting type: String (a project-relative path)
   // # Default value: .coalboard/proposed/
   // # Read from the GLOBAL config only; a project value is ignored. Must resolve inside .coalboard/.
