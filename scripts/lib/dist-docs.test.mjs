@@ -164,6 +164,9 @@ function buildFixture(t) {
   fs.writeFileSync(path.join(tmp, 'assets', 'logo.svg'), '<svg/>\n');
   fs.mkdirSync(path.join(tmp, 'plugin-src'), { recursive: true });
   fs.writeFileSync(path.join(tmp, 'plugin-src', 'README.md'), good + '\n');
+  // 35a: the plugin-root sources build-plugin now requires (DIST_ROOT_FILES). The fixture carries them so the build is the thing under test.
+  fs.writeFileSync(path.join(tmp, 'plugin-src', 'plugin.json'), '{"name":"coalboard","displayName":"CoalBoard"}\n');
+  fs.writeFileSync(path.join(tmp, 'plugin-src', 'hooks.json'), '{ "coalboard": {} }\n');
   fs.mkdirSync(path.join(tmp, 'home'), { recursive: true });
   return tmp;
 }
@@ -181,6 +184,17 @@ test('M1 control: the build run by its direct path writes plugin/README.md', (t)
   assert.ok(fs.existsSync(path.join(tmp, 'plugin', 'icon.png')), 'the plugin icon is at the dist root (29mn I)');
   assert.ok(!fs.existsSync(path.join(tmp, 'plugin', '.claude-plugin', 'icon.png')), 'the old dist path inside .claude-plugin/ is gone (29mn I)');
   assert.ok(fs.existsSync(path.join(tmp, 'plugin', 'assets', 'logo.svg')), 'the assets/ logo is in the dist');
+});
+
+test('35a: a missing plugin-root source (plugin-src/hooks.json) makes the build refuse and keep the old dist', (t) => {
+  const tmp = buildFixture(t);
+  fs.rmSync(path.join(tmp, 'plugin-src', 'hooks.json'));
+  fs.mkdirSync(path.join(tmp, 'plugin'), { recursive: true });
+  fs.writeFileSync(path.join(tmp, 'plugin', 'old.txt'), 'kept\n');
+  const r = spawnSync(process.execPath, [path.join(tmp, 'scripts', 'build-plugin.mjs')], { encoding: 'utf8', timeout: 120000, env: sandboxEnv(path.join(tmp, 'home')) });
+  assert.notEqual(r.status, 0, 'the build must refuse');
+  assert.match(r.stderr, /plugin-src\/hooks\.json is missing/);
+  assert.equal(fs.readFileSync(path.join(tmp, 'plugin', 'old.txt'), 'utf8'), 'kept\n', 'the old dist is kept');
 });
 
 test('M1 RED-FIRST: the build run through a junction still builds, given an absolute argv', (t) => {

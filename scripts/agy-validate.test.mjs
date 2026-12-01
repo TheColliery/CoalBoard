@@ -5,11 +5,11 @@
 // frontmatter. agy is probed, not decided by platform: where it is not on PATH the test skips VISIBLY.
 // Shape ported from CoalMine scripts/agy-validate.test.mjs (commit 04ae068).
 //
-// THE ONE NAMED DIVERGENCE (27b). CoalMine's dist carries a root plugin.json, its native AG install route. CoalBoard's
-// dist does not, by product decision: agy would stop at one error ("no plugin.json found at the plugin root") and read
-// components.agents 0 without opening any agent. So the witness copies the built plugin/ into a temp folder and writes a
-// root plugin.json there, holding only name, version and description from plugin/.claude-plugin/plugin.json. The shipped
-// dist keeps no root plugin.json: that would be a native AG route, not in this unit. Warnings (commands and hooks that
+// THE NAMED DIVERGENCE (27b, 35a). CoalMine's dist carries a root plugin.json, its native AG install route. CoalBoard's dist
+// carries one too since 35a (plugin-src/plugin.json: name and displayName only, the native route agy reads). The witness below
+// still copies the built plugin/ into a temp folder and overwrites the root plugin.json there with one holding name, version
+// and description from plugin/.claude-plugin/plugin.json, so the validator reads the same manifest fields as the shipped
+// tree. Warnings (commands and hooks that
 // never load) are not asserted here; the SKILL body over 24000 bytes is verify's Antigravity load check (28b F1).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

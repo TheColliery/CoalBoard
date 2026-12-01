@@ -7,6 +7,13 @@ import { filesEqual } from './dist-compare.mjs';
 // Source and destination pairs. The src is POSIX-separated and is joined with path.join at each use.
 export const DIST_DOCS = [{ src: 'plugin-src/README.md', dst: 'README.md' }];
 
+// 35a: the plugin-root files the native Antigravity route reads (plugin.json, and the Antigravity hook file). Copied verbatim; no word floor,
+// because a hook file may hold no entries. Kept apart from DIST_DOCS so the README checks stay about the README.
+export const DIST_ROOT_FILES = [
+  { src: 'plugin-src/plugin.json', dst: 'plugin.json' },
+  { src: 'plugin-src/hooks.json', dst: 'hooks.json' },
+];
+
 // The directory minimum for a plugin README, counted outside fenced code blocks. A placeholder signal, not a quality bar.
 export const DOC_MIN_WORDS = 40;
 
@@ -29,9 +36,9 @@ export function docWords(text) {
   return prose.join(' ').split(/\s+/).filter(Boolean).length;
 }
 
-// The source a dist README is built from, or null for any other dist path.
+// The source a dist README or plugin-root file is built from, or null for any other dist path.
 export function distDocSource(dst) {
-  const entry = DIST_DOCS.find((d) => d.dst === dst);
+  const entry = [...DIST_DOCS, ...DIST_ROOT_FILES].find((d) => d.dst === dst);
   return entry ? entry.src : null;
 }
 

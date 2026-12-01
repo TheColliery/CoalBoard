@@ -6,14 +6,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DIST_DOCS } from './lib/dist-docs.mjs';
+import { DIST_DOCS, DIST_ROOT_FILES } from './lib/dist-docs.mjs';
+
+// The README and the plugin-root files (plugin.json, the Antigravity hook file), each copied from plugin-src/ (35a).
+const DIST_FILES = [...DIST_DOCS, ...DIST_ROOT_FILES];
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'plugin');
 
 // Refuses BEFORE it removes the old dist: a missing README source leaves plugin/ exactly as it was.
 export function buildDist(distRoot = DIST, srcRoot = ROOT) {
-  for (const { src } of DIST_DOCS) {
+  for (const { src } of DIST_FILES) {
     const abs = path.join(srcRoot, ...src.split('/'));
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
       throw new Error(`${src} is missing or not a file; refusing to build, and the old dist is kept`);
@@ -32,7 +35,7 @@ export function buildDist(distRoot = DIST, srcRoot = ROOT) {
   copy(path.join('.claude-plugin', 'plugin.json'));
   copy('icon.png');
   copy('assets');
-  for (const { src, dst } of DIST_DOCS) {
+  for (const { src, dst } of DIST_FILES) {
     const to = path.join(distRoot, dst);
     fs.mkdirSync(path.dirname(to), { recursive: true });
     fs.copyFileSync(path.join(srcRoot, ...src.split('/')), to);
