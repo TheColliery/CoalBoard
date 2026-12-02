@@ -58,7 +58,7 @@ CoalBoard is **cross-agent**—it runs on any platform with concurrent subagents
 | `plugin-src/README.md` | Source of the plugin folder's README; `build-plugin.mjs` copies it to `plugin/README.md`. |
 | `scripts/` | Tool scripts: `build-plugin.mjs`, `verify.mjs`, `test.mjs`. |
 | `hooks/coalboard-conductor.js` | Phoenix-pure conductor hook (SessionStart + UserPromptSubmit). Auto-synced by the build. |
-| `plugin/` | Generated Claude Code plugin distribution. |
+| `plugin/` | Generated plugin distribution: the Claude Code plugin, and the Antigravity root `plugin.json` and `hooks.json` (no entries). |
 | `platform-configs/.coalboard.json` | Commented factory default configuration. |
 | (benchmark) | The with-the-board-vs-without benchmark lives in the series records—[`TheColliery/.github/benchmarks/CoalBoard`](https://github.com/TheColliery/.github/tree/main/benchmarks/CoalBoard)—kept out of the clone (clean-clone: a skill repo carries only the skill). |
 

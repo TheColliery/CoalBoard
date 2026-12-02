@@ -40,8 +40,8 @@ The clean `plugin/` distribution is generated from source by `node scripts/build
 
 CoalBoard is evaluated against [NVIDIA SkillSpector](https://github.com/NVIDIA/skillspector), run locally via `uvx` (no install), static stage only (`--no-llm`).
 
-* **Scan:** 2026-11-27, CoalBoard v2.9.23 dist (`plugin/`, the `v2.9.23` tag at `dc9c931`), SkillSpector v2.13.4 pinned to commit `5482446` (`54824463814a0be01360792523ec7245a69190fc`), static stage only.
-* **Score:** 93/100 (CRITICAL static), recommendation DO_NOT_INSTALL, max issue severity HIGH. **20 findings, none a defect**: all 20 sit at source lines unchanged since the v2.9.22 scan, which read the one that had moved (`references/steps.md` line 15) again at its line. The same 20 as the v2.9.22 scan (2026-11-26, the `v2.9.22` tag at `ed01fdb`), matched by fingerprint; nothing moved.
+* **Scan:** 2026-12-01 23:26 UTC (report `skillspector-20261201T232434Z.json`), CoalBoard v2.9.25 dist (`plugin/`, the `v2.9.25` tag at `728ffaa`), SkillSpector v2.13.4 pinned to commit `5482446` (`54824463814a0be01360792523ec7245a69190fc`), static stage only.
+* **Score:** 93/100 (CRITICAL static), recommendation DO_NOT_INSTALL, max issue severity HIGH. **20 findings, none a defect** (the house ruling, unchanged): the same 20 as the 2026-11-27 18:21 UTC report (`skillspector-20261127T182145Z.json`), matched by rule, file, line and fingerprint, with none new and none gone. Against the v2.9.23 record's report (`skillspector-20261127T022000Z.json`), 7 of the 20 sit on lines that moved and 13 are unchanged.
 * **Finding classes:**
   * RA1 Self-Modification ×12—the consent-gated self-update text in `commands/update.md`, `hooks/coalboard-conductor.js` and the plugin `README.md`: the hook only schedules and never networks, and the agent offers the platform's own `claude plugin update`.
   * EA2 Autonomous Decision Making ×5—the user-configured standing-consent modes, whose default is `ask`, and the rule that Fable never seats in the opinion lane.

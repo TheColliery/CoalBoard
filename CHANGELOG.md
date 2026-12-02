@@ -2,6 +2,22 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
+## [2.9.26] - 2026-12-02
+
+Project config can no longer switch off the apply question; the Antigravity hook file ships
+
+### Fixed
+- A project config can no longer switch off the final apply question: `applyConsent` counts as false only from the global config (or `rigor: relaxed` there). The rule is one the agent follows; no code enforces it.
+
+### Added
+- An Antigravity hook file: `hooks.json` at the plugin root, with no entries, and a root `plugin.json`, the Antigravity native shape. The Claude Code conductor answers `SessionStart` and `UserPromptSubmit` only, which Antigravity does not fire, so no CoalBoard hook runs on Antigravity. Why no entries: a hook there would print a session line that is false on that platform.
+
+### Notes
+- Measured: `scripts/lib/ag-hooks.test.mjs` (both hook files, no bare interpreter, the dead shape rejected), 4 of 4 green; the two new checks, "plugin/plugin.json exists at the plugin root ..." and "plugin/hooks.json exists, is keyed by exactly the plugin name ...", were red before the change.
+- Measured: three new tests in `scripts/lib/clamp-prose.test.mjs` (the applyConsent sentences and the relaxed row), red before the edit; the build-refusal test for a missing `plugin-src/hooks.json` was added after its green step, so its red is not witnessed.
+- Not measured: whether Antigravity loads the root `plugin.json` or `hooks.json`. A live run in an Antigravity sandbox was attempted, and its route control did not fire, so the file's loading is unproven.
+- SkillSpector v2.13.4 on the v2.9.25 dist, scanned 2026-12-01 23:26 UTC: 93/100 (CRITICAL static), 20 findings, the same 20 as the 2026-11-27 record by rule, file, line and fingerprint; SECURITY.md carries the record.
+
 ## [2.9.25] - 2026-12-02
 
 Apply-gate claims name the agent's rule and its counts
