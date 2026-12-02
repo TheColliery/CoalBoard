@@ -24,7 +24,7 @@ Two other routes were measured on Windows at commit `9a95b29`. Each copies the s
 
 ## What the hooks run, and when
 
-`hooks/hooks.json` wires two events. Each runs `node` on `hooks/coalboard-conductor.js` through the exec form. Neither entry sets a `matcher` or a `timeout`. The plugin root also carries an Antigravity `hooks.json` with no entries, so no CoalBoard hook runs on Antigravity.
+`hooks/hooks.json` wires two events. Each runs `node` on `hooks/coalboard-conductor.js` through the exec form. Neither entry sets a `matcher` or a `timeout`. The plugin root also carries an Antigravity `hooks.json` with no entries, so on the native Antigravity route it asks Antigravity to run no CoalBoard hook; whether Antigravity loads it is not measured.
 
 - **SessionStart** prints one line on the session context when any of these holds: the board contract, when `coalboardMode` is not `off`; a self-update note, when an update check is due; or a notice that a config file was unreadable or ignored. With none of them, it prints nothing.
 - **UserPromptSubmit** prints nothing when `coalboardMode` is `off`. Otherwise it prints a line when the prompt matches the board's error-not-allowed keywords (security, crypto, migrations, high-precision math). A prompt in a non-Latin script with no such match gets a one-line reminder to judge the task by its meaning.
