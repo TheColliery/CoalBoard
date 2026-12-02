@@ -228,7 +228,7 @@
   // ## an API call, a deploy) — before writing to live files. The human gating the apply IS the load-bearing safety
   // ## node; turning this off removes it.
   // # Setting type: Boolean
-  // # Default value: true (rigor:standard/high/nasa); rigor:relaxed turns it off via the preset
+  // # Default value: true (rigor:standard/high/nasa); rigor:relaxed turns it off via the preset, and only when that rigor is set in the GLOBAL config. A project value can only keep it on (true).
   // ← rigor-preset-controlled: LEFT COMMENTED so the preset can set it. Uncomment ONLY to FORCE (overrides rigor).
   // "applyConsent": true,
 

@@ -55,11 +55,12 @@ test('RED-FIRST: a read site written without the merged qualifier is named by fi
 
 test('every agent-read consent key is held to the same rule (fableConsent, applyConsent)', () => {
   assert.equal(run(mutateLoad('AND the MERGED `fableConsent` is `ask`;', 'AND `fableConsent` is `ask`;')).length, 1);
-  assert.equal(run(mutateLoad('(the MERGED `applyConsent` = explicit approval', '(`applyConsent` = explicit approval')).length, 1);
+  assert.equal(run(mutateLoad('(the MERGED `applyConsent`,', '(`applyConsent`,')).length, 1);
 });
 
 test('the canonical clause must name the two unclamped consent keys it states a rule for', () => {
-  const f = run(mutateLoad('`fableConsent` (`ask`/`always`/`never`, default `ask`) and `applyConsent` (a boolean, default `true`) in particular', 'the consent keys in particular'));
+  // 35a T-35a-3: the bare-project-value sentence now names fableConsent too, so the mutant removes that sentence with the list, and both keys go.
+  const f = run(mutateLoad("`fableConsent` (`ask`/`always`/`never`, default `ask`) and `applyConsent` (a boolean, default `true`) in particular. `fableConsent` is NOT clamped (a bare project value is the user's own persisted choice; hooks-safety.md §9 names it out of the hook's reach), so you apply the unknown-value rule to it and claim nothing more.", 'the consent keys in particular.'));
   assert.ok(f.some((m) => /does not name `fableConsent`/.test(m)), f.join('\n'));
   assert.ok(f.some((m) => /does not name `applyConsent`/.test(m)), f.join('\n'));
 });
@@ -181,4 +182,33 @@ test('28b mutant m1: deleting the Always section from references/rails.md leaves
 test('28b mutant m4: a second copy of the clamp clause in references/steps.md is a finding', () => {
   const second = realFiles().map((f) => (f.rel === 'skills/coalboard/references/steps.md' ? { ...f, text: `${f.text}\n${CLAUSE}\n` } : f));
   assert.ok(run(second).some((m) => /exactly ONE canonical clamp-aware clause.*found 2/.test(m)), 'a second copy in steps.md went unnamed');
+});
+
+// 35a T-35a-3: applyConsent is GLOBAL-ONLY for a bare project value. A cloned repository's PROJECT config could switch the final apply question off
+// (`applyConsent: false`, or `rigor: relaxed` in the project), so rails.md states the global-only rule and this section pins it: the bare-project-value
+// sentence must not honour applyConsent, a sentence must say it is read from the GLOBAL config only, and the relaxed preset cell must name the global config.
+const RAILS = 'skills/coalboard/references/rails.md';
+const railsText = () => realFiles().find((f) => f.rel === RAILS).text;
+const sentencesWith = (text, needle) => text.split(/(?<=[.!?])\s+/).filter((s) => s.includes(needle));
+
+test('35a T-35a-3: the bare-project-value sentence names fableConsent alone, never applyConsent', () => {
+  const rails = railsText();
+  const at = rails.indexOf('NOT clamped');
+  assert.notEqual(at, -1, 'rails.md still says which consent keys are NOT clamped');
+  const subject = rails.slice(rails.lastIndexOf('. ', at) + 2, at);
+  assert.match(subject, /`fableConsent`/, 'fableConsent is the key that keeps a bare project value');
+  assert.doesNotMatch(subject, /applyConsent/, 'applyConsent is not honoured from the project');
+});
+
+test('35a T-35a-3: a sentence that names applyConsent states it is read from the GLOBAL config only', () => {
+  const globalOnly = sentencesWith(railsText(), 'applyConsent').filter((s) => /GLOBAL/.test(s) && /only/.test(s));
+  assert.ok(globalOnly.length >= 1, 'no sentence says applyConsent is read from the GLOBAL config only');
+});
+
+test('35a T-35a-3: the applyConsent preset row says relaxed turns it off only when the GLOBAL config sets rigor relaxed', () => {
+  const row = railsText().split('\n').find((l) => l.startsWith('| `applyConsent` |'));
+  assert.ok(row, 'the applyConsent preset row exists');
+  const relaxed = row.split('|')[2];
+  assert.match(relaxed, /global/i, 'the relaxed cell names the global config');
+  assert.match(relaxed, /off/, 'and still says off');
 });
