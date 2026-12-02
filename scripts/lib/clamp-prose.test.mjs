@@ -212,3 +212,31 @@ test('35a T-35a-3: the applyConsent preset row says relaxed turns it off only wh
   assert.match(relaxed, /global/i, 'the relaxed cell names the global config');
   assert.match(relaxed, /off/, 'and still says off');
 });
+
+// 35a LOW-7 (INSPECT bounce): the global-only rule is pinned at every read site that states it, not in rails.md alone. Each test below is shown RED by
+// deleting its sentence in a scratch copy of the tree (scratchpad/35a/coder/red-low7.txt), and green on the shipped text.
+const linesWith = (text, needle) => text.split('\n').filter((l) => l.includes(needle));
+
+test('35a LOW-7: the steps.md read site of the merged applyConsent says it is read from the GLOBAL config only', () => {
+  const lines = linesWith(read(path.join(skillDir, 'references', 'steps.md')), '(the MERGED `applyConsent`,');
+  assert.equal(lines.length, 1, 'exactly one steps.md line names the merged applyConsent as the apply approval');
+  assert.match(lines[0], /read from the GLOBAL config only/);
+});
+
+test('35a LOW-7: every steps.md line that holds the apply until GATE 3 names the GLOBAL exception', () => {
+  const lines = linesWith(read(path.join(skillDir, 'references', 'steps.md')), 'until the GATE 3 apply is answered');
+  assert.ok(lines.length >= 2, `steps.md states the apply hold on at least two lines, found ${lines.length}`);
+  for (const l of lines) assert.match(l, /GLOBAL config sets `applyConsent: false`/, `no exception named on: ${l.slice(0, 80)}`);
+});
+
+test('35a LOW-7: the template line that says turning applyConsent off removes it names the GLOBAL config', () => {
+  const lines = linesWith(read(path.join(root, 'platform-configs', '.coalboard.json')), 'turning this off removes it');
+  assert.equal(lines.length, 1, 'exactly one template line states the off-removes-it rule for applyConsent');
+  assert.match(lines[0], /GLOBAL `applyConsent: false`/);
+});
+
+test('35a LOW-7: the applyConsent help text in the config schema names the GLOBAL config', () => {
+  const spec = CONFIG_SCHEMA.find((s) => s.key === 'applyConsent');
+  assert.ok(spec, 'applyConsent is in the config schema');
+  assert.match(spec.help, /GLOBAL config/);
+});

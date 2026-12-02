@@ -226,7 +226,7 @@
 
   // ## Require the SECOND consent gate — the staged diff + a warning for any irreversible side-effect (a migration,
   // ## an API call, a deploy) — before writing to live files. The human gating the apply IS the load-bearing safety
-  // ## node; turning this off removes it.
+  // ## node; turning this off removes it, except a GLOBAL `applyConsent: false` or `rigor: relaxed` (the rails.md global-only rule); a project value never does.
   // # Setting type: Boolean
   // # Default value: true (rigor:standard/high/nasa); rigor:relaxed turns it off via the preset, and only when that rigor is set in the GLOBAL config. A project value can only keep it on (true).
   // ← rigor-preset-controlled: LEFT COMMENTED so the preset can set it. Uncomment ONLY to FORCE (overrides rigor).

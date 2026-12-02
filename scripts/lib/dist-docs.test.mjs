@@ -186,6 +186,17 @@ test('M1 control: the build run by its direct path writes plugin/README.md', (t)
   assert.ok(fs.existsSync(path.join(tmp, 'plugin', 'assets', 'logo.svg')), 'the assets/ logo is in the dist');
 });
 
+// 35a LOW-6 (INSPECT bounce): the build copies the two plugin-root files to the dist root, byte-equal to their sources. Nothing else pinned this, so a
+// build that dropped the copy left verify's orphan walk with nothing to see. Red on the reviewer's mutant that copies only DIST_DOCS.
+test('35a LOW-6: the build copies plugin-src/plugin.json and plugin-src/hooks.json to the dist root, byte-equal', (t) => {
+  const tmp = buildFixture(t);
+  const r = spawnSync(process.execPath, [path.join(tmp, 'scripts', 'build-plugin.mjs')], { encoding: 'utf8', timeout: 120000, env: sandboxEnv(path.join(tmp, 'home')) });
+  assert.equal(r.status, 0, r.stderr);
+  for (const f of ['plugin.json', 'hooks.json']) {
+    assert.equal(fs.readFileSync(path.join(tmp, 'plugin', f), 'utf8'), fs.readFileSync(path.join(tmp, 'plugin-src', f), 'utf8'), `plugin/${f} is the source copy`);
+  }
+});
+
 test('35a: a missing plugin-root source (plugin-src/hooks.json) makes the build refuse and keep the old dist', (t) => {
   const tmp = buildFixture(t);
   fs.rmSync(path.join(tmp, 'plugin-src', 'hooks.json'));
