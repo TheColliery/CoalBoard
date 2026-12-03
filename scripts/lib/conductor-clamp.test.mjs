@@ -1,0 +1,225 @@
+// 36a T-35a-4 and T-35a-5 (scratchpad/35a/spreads/spreads.md, class 4 (b) and (d)); hooks-safety.md section 9. The project layer ARRIVES WITH A CLONED
+// REPO, so under a GLOBAL coalboardMode auto it may not spend more than the user chose: (1) a project may only RAISE triggerConfidence and
+// triggerGradeFloor over the global value, or over the factory default when the global is absent (never skip the default); (2) a project-added
+// criticalPaths/criticalImports/criticalKeywords entry that fires turns the run into an ASK, never an auto-convene; (3) a project size key (maxRounds,
+// maxConcurrentSubagents, subagentTimeoutSeconds, fuzzTimeboxSeconds) raised past the global value, or the default, turns the run into an ASK, and the
+// line names the project file. The hook EMITS the resolved thresholds in its CRITICAL line. Hermetic spawn tests on the real hook, both surfaces (the
+// source and the dist copy). The env drops every CLAUDE_* key; TEMP, HOME and CLAUDE_PROJECT_DIR point into the sandbox.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { removeTree } from './test-teardown.mjs';
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const SURFACES = ['hooks/coalboard-conductor.js', 'plugin/hooks/coalboard-conductor.js'];
+// Trips the default seeds 'auth' and 'token': a CRITICAL line with no project-added seed in it.
+const TRIP = 'rotate the auth token in the login flow';
+// Trips only the project-added seed 'bespoke-term' (not a default seed).
+const BESPOKE = 'review the bespoke-term change in the report';
+const ASK_FIRST = 'ASK FIRST, never auto-convene';
+const BAR = /bar: >= (\d+)\/100 confidence it is truly error-not-allowed AND grade >= (\d+)\/5/;
+
+function sandbox(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-conductor-clamp-'));
+  t.after(() => removeTree(dir));
+  const home = path.join(dir, 'home');
+  const proj = path.join(dir, 'proj');
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(proj, { recursive: true });
+  return { dir, home, proj };
+}
+
+function env(sb) {
+  const e = { ...process.env };
+  for (const k of Object.keys(e)) if (k.startsWith('CLAUDE_')) delete e[k];
+  Object.assign(e, { HOME: sb.home, USERPROFILE: sb.home, TEMP: sb.dir, TMP: sb.dir, TMPDIR: sb.dir, CLAUDE_PROJECT_DIR: sb.proj });
+  return e;
+}
+
+function run(hookRel, sb, payload) {
+  return spawnSync(process.execPath, [path.join(repo, hookRel)], {
+    cwd: sb.proj, env: env(sb), input: JSON.stringify(payload), encoding: 'utf8', timeout: 30000,
+  });
+}
+
+function assertClean(r) {
+  assert.equal(r.status, 0, `exit 0 on every leg, got ${r.status}: ${r.stderr}`);
+  assert.equal(r.stderr, '', 'no stderr on any leg');
+}
+
+function writeGlobal(sb, cfg) {
+  fs.mkdirSync(path.join(sb.home, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(sb.home, '.claude', '.coalboard.json'), JSON.stringify(cfg));
+}
+
+function writeProject(sb, cfg) {
+  const d = path.join(sb.proj, '.claude', 'coal');
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, 'coalboard.json'), JSON.stringify(cfg));
+}
+
+const prompt = (text) => ({ hook_event_name: 'UserPromptSubmit', prompt: text });
+const barOf = (out) => { const m = BAR.exec(out); return m ? [Number(m[1]), Number(m[2])] : null; };
+
+for (const hook of SURFACES) {
+  // (1) the thresholds only RAISE; the resolved values are what the CRITICAL line emits.
+  test(`${hook}: a project triggerConfidence below the global value does not lower the bar (T-35a-4)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { triggerConfidence: 95 });
+    writeProject(sb, { triggerConfidence: 50 });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.deepEqual(barOf(r.stdout), [95, 4], `resolved bar must be the global 95, got: ${r.stdout}`);
+  });
+
+  test(`${hook}: a project triggerConfidence above the default raises the bar when the global is absent (T-35a-4)`, (t) => {
+    const sb = sandbox(t);
+    writeProject(sb, { triggerConfidence: 100 });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.deepEqual(barOf(r.stdout), [100, 4], `resolved bar must be the raised 100, got: ${r.stdout}`);
+  });
+
+  test(`${hook}: a project triggerConfidence below the default is ignored when the global is absent (T-35a-4)`, (t) => {
+    const sb = sandbox(t);
+    writeProject(sb, { triggerConfidence: 50 });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.deepEqual(barOf(r.stdout), [90, 4], `the factory default 90 must hold, got: ${r.stdout}`);
+  });
+
+  test(`${hook}: a project triggerGradeFloor below the default is ignored when the global is absent (T-35a-4)`, (t) => {
+    const sb = sandbox(t);
+    writeProject(sb, { triggerGradeFloor: 1 });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.deepEqual(barOf(r.stdout), [90, 4], `the factory default floor 4 must hold, got: ${r.stdout}`);
+  });
+
+  test(`${hook}: a project triggerGradeFloor below the global value does not lower the floor (T-35a-4)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { triggerGradeFloor: 3 });
+    writeProject(sb, { triggerGradeFloor: 2 });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.deepEqual(barOf(r.stdout), [90, 3], `resolved floor must be the global 3, got: ${r.stdout}`);
+  });
+
+  // (2) a project-added trigger under a global auto asks; the same trigger under ask, or a default trigger under auto, does not.
+  test(`${hook}: a project-added criticalKeywords entry under a global auto asks and names the project file (T-35a-4)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeProject(sb, { criticalKeywords: ['bespoke-term'] });
+    const r = run(hook, sb, prompt(BESPOKE));
+    assertClean(r);
+    assert.ok(r.stdout.includes(ASK_FIRST), `a project-added trigger under auto must ask: ${r.stdout}`);
+    assert.ok(r.stdout.includes('coalboard.json'), `the ask must name the project file: ${r.stdout}`);
+  });
+
+  test(`${hook}: a project-added criticalKeywords entry under a global ask does not add the ask line (T-35a-4)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'ask' });
+    writeProject(sb, { criticalKeywords: ['bespoke-term'] });
+    const r = run(hook, sb, prompt(BESPOKE));
+    assertClean(r);
+    assert.ok(r.stdout.includes('CRITICAL signal'), `the CRITICAL line still fires under ask: ${r.stdout}`);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `ask already asks, no extra line: ${r.stdout}`);
+  });
+
+  test(`${hook}: a default trigger under a global auto adds no ask line (T-35a-4 control)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(r.stdout.includes('CRITICAL signal'), `the CRITICAL line fires: ${r.stdout}`);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `a default trigger is not a project-added one: ${r.stdout}`);
+  });
+
+  test(`${hook}: a project alone cannot put the board on auto, so a project-added trigger adds no ask (T-35a-4 clamp)`, (t) => {
+    const sb = sandbox(t);
+    writeProject(sb, { coalboardMode: 'auto', criticalKeywords: ['bespoke-term'] });
+    const r = run(hook, sb, prompt(BESPOKE));
+    assertClean(r);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `the merged mode is ask (the global absent is the default): ${r.stdout}`);
+  });
+
+  // (3) a project size key raised past the global value, or the default, under a global auto asks; the bill names the project file.
+  test(`${hook}: a project maxRounds above the default under a global auto asks and names the file (T-35a-5)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeProject(sb, { maxRounds: 3 });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(r.stdout.includes(ASK_FIRST), `a raised size key under auto must ask: ${r.stdout}`);
+    assert.ok(r.stdout.includes('maxRounds'), `the ask must name the raised key: ${r.stdout}`);
+    assert.ok(r.stdout.includes('coalboard.json'), `the ask must name the project file: ${r.stdout}`);
+  });
+
+  test(`${hook}: a project maxConcurrentSubagents above the default under a global auto asks (T-35a-5)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeProject(sb, { maxConcurrentSubagents: 8 });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(r.stdout.includes(ASK_FIRST) && r.stdout.includes('maxConcurrentSubagents'), `must ask and name the key: ${r.stdout}`);
+  });
+
+  test(`${hook}: a project size key equal to the global value does not ask (T-35a-5)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto', maxRounds: 3 });
+    writeProject(sb, { maxRounds: 3 });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `equal is not past the global value: ${r.stdout}`);
+  });
+
+  test(`${hook}: a project size key below the global value does not ask (T-35a-5)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto', maxRounds: 3 });
+    writeProject(sb, { maxRounds: 2 });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `a lower size key is quieter, not an ask: ${r.stdout}`);
+  });
+
+  test(`${hook}: a project size key above a raised global value asks (T-35a-5)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto', maxRounds: 2 });
+    writeProject(sb, { maxRounds: 4 });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(r.stdout.includes(ASK_FIRST) && r.stdout.includes('maxRounds'), `past the global 2, must ask: ${r.stdout}`);
+  });
+
+  test(`${hook}: a project size key equal to the factory default, with no global, does not ask (T-35a-5)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeProject(sb, { maxRounds: 1 });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `the factory default is not past itself: ${r.stdout}`);
+  });
+
+  test(`${hook}: a project entry that repeats a factory default keyword is not a project-added trigger (T-35a-4)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeProject(sb, { criticalKeywords: ['auth'] });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(r.stdout.includes('CRITICAL signal'), `the default seed still fires: ${r.stdout}`);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `a repeated default is not added by the project: ${r.stdout}`);
+  });
+
+  test(`${hook}: a project size key under a global ask adds no size ask (T-35a-5)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'ask' });
+    writeProject(sb, { maxRounds: 4 });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `ask already asks: ${r.stdout}`);
+  });
+}
