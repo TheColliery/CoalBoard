@@ -270,3 +270,34 @@ test('36a T-35a-5: steps.md states the project-set size rule for the agent, and 
   assert.match(steps, /project-set size key/);
   assert.match(steps, /maxRounds, maxConcurrentSubagents, subagentTimeoutSeconds and fuzzTimeboxSeconds/);
 });
+
+// 36a INSPECT bounce (scratchpad/36a-cb-rev8/inspect.md, R8-1, R8-4, R8-5, R8-6): the agent's own read of the two thresholds is raise-only too (the clamp reaches
+// every read that feeds the decision); shipped steps.md names no house id; item 5 agrees with the skip path; the template line on applyConsent is not an inverted except.
+// Red first on the text before this bounce.
+test('36a R8-1: rails.md states the raise-only rule for triggerConfidence and triggerGradeFloor, against the GLOBAL value and the factory default', () => {
+  const hit = sentencesWith(railsText(), 'triggerGradeFloor').find((s) => s.includes('triggerConfidence') && /raise/i.test(s) && /GLOBAL/.test(s) && /default/.test(s));
+  assert.ok(hit, 'rails.md has one sentence naming both thresholds, the raise-only rule, the global value and the default');
+});
+
+test('36a R8-1: the AUTO bar in steps.md, where the agent reads the two thresholds, carries the same raise-only rule', () => {
+  const line = linesWith(read(path.join(skillDir, 'references', 'steps.md')), '**AUTO bar:**')[0];
+  assert.ok(line, 'the AUTO bar line exists');
+  assert.match(line, /raise/i, 'a project value counts only when it raises the bar');
+});
+
+test('36a R8-4: shipped steps.md names no house ticket id and no role in its skip path', () => {
+  assert.doesNotMatch(read(path.join(skillDir, 'references', 'steps.md')), /T-\d{2}[a-z]?-\d+|the head's ruling|the head adds/, 'a house id or a role name is not shipped text');
+});
+
+test('36a R8-5: steps.md item 5 names the skip path as a second way to apply, so it does not contradict the skip path', () => {
+  const line = linesWith(read(path.join(skillDir, 'references', 'steps.md')), '**Apply** to live only on approval')[0];
+  assert.ok(line, 'item 5 exists');
+  assert.match(line, /skip path/, 'the apply also runs on the skip path, with no approval asked');
+});
+
+test('36a R8-6: the template line on applyConsent is a rule, not an inverted except (open ticket T-35a-13)', () => {
+  const lines = linesWith(read(path.join(root, 'platform-configs', '.coalboard.json')), 'turning this off removes it');
+  assert.equal(lines.length, 1, 'exactly one template line states the off-removes-it rule for applyConsent');
+  assert.doesNotMatch(lines[0], /\bexcept\b/i, 'the line must not read "off removes it, except ..."');
+  assert.match(lines[0], /GLOBAL `applyConsent: false`/);
+});
