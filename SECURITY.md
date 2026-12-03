@@ -40,14 +40,14 @@ The clean `plugin/` distribution is generated from source by `node scripts/build
 
 CoalBoard is evaluated against [NVIDIA SkillSpector](https://github.com/NVIDIA/skillspector), run locally via `uvx` (no install), static stage only (`--no-llm`).
 
-* **Scan:** 2026-12-01 23:26 UTC (report `skillspector-20261201T232434Z.json`), CoalBoard v2.9.25 dist (`plugin/`, the `v2.9.25` tag at `728ffaa`), SkillSpector v2.13.4 pinned to commit `5482446` (`54824463814a0be01360792523ec7245a69190fc`), static stage only.
-* **Score:** 93/100 (CRITICAL static), recommendation DO_NOT_INSTALL, max issue severity HIGH. **20 findings, none a defect** (the house ruling, unchanged): the same 20 as the 2026-11-27 18:21 UTC report (`skillspector-20261127T182145Z.json`), matched by rule, file, line and fingerprint, with none new and none gone. Against the v2.9.23 record's report (`skillspector-20261127T022000Z.json`), 7 of the 20 sit on lines that moved and 13 are unchanged.
+* **Scan:** 2026-12-02 02:09 UTC (report `skillspector-20261202T020836Z.json`), CoalBoard v2.9.26 dist (`plugin/`, the `v2.9.26` tag at `c9c17d4`), SkillSpector v2.13.4 pinned to commit `5482446` (`54824463814a0be01360792523ec7245a69190fc`), static stage only.
+* **Score:** 93/100 (CRITICAL static), recommendation DO_NOT_INSTALL, max issue severity HIGH. **20 findings, none a defect** (the house ruling, unchanged): the same 20 as the v2.9.25 report.
 * **Finding classes:**
   * RA1 Self-Modification ×12—the consent-gated self-update text in `commands/update.md`, `hooks/coalboard-conductor.js` and the plugin `README.md`: the hook only schedules and never networks, and the agent offers the platform's own `claude plugin update`.
   * EA2 Autonomous Decision Making ×5—the user-configured standing-consent modes, whose default is `ask`, and the rule that Fable never seats in the opinion lane.
   * P6 Direct Prompt Extraction ×2—the words "footprint rule" and "output rule" in prose.
   * BH1 Bundled hooks can execute when matching lifecycle events occur ×1—the scanner's standing note that `hooks/hooks.json` registers hooks.
-* **Coverage:** partial, 19 of 25 files fully inspected (76%). Six are partial: `hooks/coalboard-conductor.js` and `skills/coalboard/scripts/apply-target.mjs` (the parser's limit on a security-relevant expression), `hooks/hooks.json` (opaque to it), and `SKILL.md`, `lens-prompts.md` and `references/steps.md` (its `obfuscated_instruction_text` exception).
+* **Coverage:** partial, 21 of 27 files fully inspected (77.8%; was 19 of 25); the two added files, `plugin/hooks.json` and `plugin/plugin.json`, are fully inspected. Six are partial: `hooks/coalboard-conductor.js` and `skills/coalboard/scripts/apply-target.mjs` (the parser's limit on a security-relevant expression), `hooks/hooks.json` (opaque to it), and `SKILL.md`, `lens-prompts.md` and `references/steps.md` (its `obfuscated_instruction_text` exception).
 * **Not clearance:** a clean scanner run does not clear a behaviour defect. The scanner reads text; the v2.6.0 defect lived in behaviour.
 
 A separate advisory workflow, Skill checks (NVIDIA SkillEvaluator, keyless Tier 1), runs on pull requests and when started by hand, and reports its pattern matches as findings; it does not change the record below.
