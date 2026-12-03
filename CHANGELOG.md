@@ -12,9 +12,13 @@ All notable changes to CoalBoard are documented here. Format follows [Keep a Cha
 - The GATE 3 exception keys on the MERGED `applyConsent`. An explicit global `applyConsent` wins over the `rigor: relaxed` preset: `relaxed` with `applyConsent: true` in the global config keeps the apply question.
 - The skip path under `ask`. When the MERGED `applyConsent` is false, the side-effect warning prints first, then the staged fixes are applied and the report is written. A pre-declared report-only or stop is still honoured. Under `coalboardMode: auto`, P3 still refuses the skip.
 
+### Known issues
+- The skip path under a global `applyConsent: false` held in 1 of 5 measured rounds: some runs still asked the apply question, and some wrote no report when the fixes were couriered. The apply branch with a live write was not measured.
+
 ### Notes
-- Measured: the conductor's threshold test, 16 of 30 failed before the change; the clamp-prose pins, 5 of 34 failed before the change; mutants, 13 of 13 killed; suite, exit 0, 44 of 44 green; SKILL.md body, 23,704 bytes (cap 24,000; 23,576 before).
-- Owed: the GATE 3 run, that the skip path holds with a live write over 3 to 5 rounds an arm. 
+- Measured: the conductor's threshold test, 16 of 30 failed before the change; the clamp-prose pins, 5 of 39 failed before 602c5ea (39 of 39 passed after it) and 4 failed before a58c0b1 (43 of 43 passed after it); mutants, 13 of 13 killed; suite, exit 0, 44 of 44 green; SKILL.md body, 23,704 bytes (cap 24,000; 23,576 before).
+- Measured (haiku, `claude -p`, the maintainer's machine, both config paths named in the prompt): with a global `applyConsent: false` and a project `true`, the apply question was kept in 5 of 5 rounds; with a global `rigor: relaxed` and a global `applyConsent: true`, in 3 of 3; with a global `applyConsent: false` alone under `ask`, no live write in 5 of 5 (with the checker unavailable, no live file was written and the fixes were couriered), and the skip path held in 1 of 5 (in 2 the question was asked anyway, in 2 no report was written); the project `rigor: relaxed` and `applyConsent: false` regressions kept the question in 3 of 3 each, measured on the text before its last change, which added only the project-`true` and skip-path words. The rules are skill text the agent follows.
+
 ## [2.9.26] - 2026-12-02
 
 Project config can no longer switch off the apply question; the Antigravity hook file ships
