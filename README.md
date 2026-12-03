@@ -78,7 +78,7 @@ claude plugin marketplace add TheColliery/CoalBoard
 claude plugin install coalboard@coalboard
 ```
 
-**Antigravity**—*validated (load only): the skill loads and reaches Step 4 (2026-10-29); a board run on 2026-10-31 staged its fixes but could not run verify, see above*. Antigravity's install route for this skill is the copy below: a skill is installed by copying its folder into a customizations root, which Antigravity auto-discovers at session start (no install command, no registration). The shipped `plugin/` folder also carries a root `plugin.json` and an Antigravity `hooks.json` with no entries (2.9.26), which the native plugin route is meant to read. Whether Antigravity loads them is not measured here, so on that route the plugin asks Antigravity to run no CoalBoard hook. The import route is a different install: it can still write a hook entry from the Claude Code hook file, which runs `node` with no script behind it (seen in a parked copy, not run on Antigravity). The copy route:
+**Antigravity**—*validated (load only): the skill loads and reaches Step 4 (2026-10-29); a board run on 2026-10-31 staged its fixes but could not run verify, see above*. Antigravity's install route for this skill is the copy below: a skill is installed by copying its folder into a customizations root, which Antigravity auto-discovers at session start (no install command, no registration). The shipped `plugin/` folder also carries a root `plugin.json` and an Antigravity `hooks.json` with no entries (2.9.26), which the native plugin route is meant to read. Whether Antigravity loads them is not measured here, so on that route the plugin asks Antigravity to run no CoalBoard hook. The import route is a different install: it can still write a hook entry from the Claude Code hook file, which runs `node` with no script behind it (seen in a parked copy, not run on Antigravity). The copy route is written for PowerShell (Windows) and was not run in another shell:
 
 ```powershell
 git clone https://github.com/TheColliery/CoalBoard.git --depth 1
@@ -87,6 +87,8 @@ Copy-Item -Recurse CoalBoard/skills/coalboard "$env:USERPROFILE\.gemini\config\s
 # — or per-project: copy into <your-repo>\.agents\skills\coalboard instead
 Remove-Item -Recurse -Force CoalBoard   # optional cleanup
 ```
+
+The clone takes the default branch: that is what the plugin updater tracks, and a version bump on it is what publishes. A Release tag is only the announcement, so do not pin the clone to a tag.
 
 Start a new Antigravity session; `coalboard` appears in the skills list. From 2.8.10 the five seat agents (`agents/cb-*.md`) declare `tools:` as a YAML list, so `agy plugin validate` reads all five; that is the instrument, run on a temporary copy of the built plugin (its root `plugin.json` is shipped from 2.9.26), and the skill-folder route above is unchanged. The board's AG tool-mapping (read-only-leaf lenses via `define_subagent`, mandatory `kill_all` reap) is in [`references/platform-antigravity.md`](skills/coalboard/references/platform-antigravity.md). The conductor hook + cost-tiering stay CC-only (the shipped Antigravity hook file has no entries, so on the native route it asks Antigravity to run no CoalBoard hook (whether it loads the file is not measured), and Antigravity's model-pick is a define-time-only field CB doesn't set—the lenses run the parent model).
 
