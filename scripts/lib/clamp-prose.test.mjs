@@ -295,6 +295,41 @@ test('36a R8-5: steps.md item 5 names the skip path as a second way to apply, so
   assert.match(line, /skip path/, 'the apply also runs on the skip path, with no approval asked');
 });
 
+// 36a-cb-coder5 (the run's verdict (b), scratchpad/36a-cb-rev9/run-reading.md): T-35a-11 says a project true keeps the GATE 3 question at every site
+// that names the exception; T-35a-12 restates item 5's three conditions inline at the skip path. Red first on the text before this commit.
+test('36a T-35a-11 (run b): both steps.md sites that name the exception say a project true keeps the question', () => {
+  const lines = linesWith(read(path.join(skillDir, 'references', 'steps.md')), 'except where the MERGED `applyConsent` is `false`');
+  assert.equal(lines.length, 2, 'steps.md:15 and :50 name the exception');
+  for (const l of lines) {
+    assert.ok(l.includes('and no project `true`'), `the exception needs no project true: ${l.slice(0, 60)}`);
+    assert.ok(l.includes('a project `true` keeps the question'), `a project true keeps the question: ${l.slice(0, 60)}`);
+  }
+});
+
+test('36a T-35a-11 (run b): SKILL.md GATE 3 names the exception with no project true and says a project true keeps the question', () => {
+  const line = linesWith(read(path.join(skillDir, 'SKILL.md')), 'the MERGED `applyConsent` is false')[0];
+  assert.ok(line, 'SKILL.md names the exception on the GATE 3 line');
+  assert.ok(line.includes('and no project `true`'), 'the exception needs no project true');
+  assert.ok(line.includes('a project `true` keeps the question'), 'a project true keeps the question');
+});
+
+test('36a T-35a-11 (run b): rails.md states the merged rule with no project true, and the preset row says the same', () => {
+  const para = linesWith(railsText(), 'The MERGED value of `applyConsent`')[0];
+  assert.ok(para, 'rails.md states the merged value of applyConsent');
+  assert.ok(para.includes('and no project `true`'), 'the merged false needs no project true');
+  assert.ok(para.includes('a project `true` keeps the question'), 'a project true keeps the question');
+  const row = railsText().split('\n').find((l) => l.startsWith('| `applyConsent` |'));
+  assert.ok(row.includes('and no project `true`'), 'the preset row names no project true');
+});
+
+test('36a T-35a-12 (run b): the skip path restates item 5 inline: staged files only, the checker first, no live file and courier when it cannot run', () => {
+  const para = linesWith(read(path.join(skillDir, 'references', 'steps.md')), '**The skip path:**')[0];
+  assert.ok(para, 'the skip path paragraph exists');
+  assert.ok(para.includes('only the files staged under `.coalboard/proposed/` are applied'), 'only staged files are applied');
+  assert.ok(para.includes('each one through the checker first, as item 5 says'), 'each file goes through the checker first');
+  assert.ok(para.includes('if the checker cannot run, write NO live file and courier the fixes'), 'no live file and courier when the checker cannot run');
+});
+
 test('36a R8-6: the template line on applyConsent is a rule, not an inverted except (open ticket T-35a-13)', () => {
   const lines = linesWith(read(path.join(root, 'platform-configs', '.coalboard.json')), 'turning this off removes it');
   assert.equal(lines.length, 1, 'exactly one template line states the off-removes-it rule for applyConsent');
