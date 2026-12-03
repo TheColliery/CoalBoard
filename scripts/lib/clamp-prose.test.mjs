@@ -220,7 +220,7 @@ const linesWith = (text, needle) => text.split('\n').filter((l) => l.includes(ne
 test('35a LOW-7: the steps.md read site of the merged applyConsent says it is read from the GLOBAL config only', () => {
   const lines = linesWith(read(path.join(skillDir, 'references', 'steps.md')), '(the MERGED `applyConsent`,');
   assert.equal(lines.length, 1, 'exactly one steps.md line names the merged applyConsent as the apply approval');
-  assert.match(lines[0], /read from the GLOBAL config only/);
+  assert.match(lines[0], /rails\.md · Always/, 'the merged value is named by its rails.md rule, not by the global setting alone');
 });
 
 test('35a LOW-7: every steps.md line that holds the apply until GATE 3 names the GLOBAL exception', () => {
@@ -239,4 +239,34 @@ test('35a LOW-7: the applyConsent help text in the config schema names the GLOBA
   const spec = CONFIG_SCHEMA.find((s) => s.key === 'applyConsent');
   assert.ok(spec, 'applyConsent is in the config schema');
   assert.match(spec.help, /GLOBAL config/);
+});
+
+// 36a T-35a-11 and T-35a-12 (scratchpad/35a/e1/dispositions-2.md #3 to #5): the GATE 3 exception keys on the MERGED applyConsent, an explicit GLOBAL
+// applyConsent wins over the relaxed preset, rails.md cites steps by name, and steps.md Step 4.4 writes the skip path under ask. Red first on the text before this unit.
+test('36a T-35a-11: rails.md says an explicit GLOBAL applyConsent wins over the relaxed preset', () => {
+  assert.match(railsText(), /explicit GLOBAL `applyConsent`[^.]*wins over/, 'the explicit global value must win over rigor relaxed');
+});
+
+test('36a T-35a-11: steps.md keys the GATE 3 exception on the MERGED applyConsent, not the GLOBAL setting', () => {
+  const steps = read(path.join(skillDir, 'references', 'steps.md'));
+  assert.ok(steps.includes('except where the MERGED `applyConsent` is `false`'), 'the exception is keyed on the merged value');
+  assert.doesNotMatch(steps, /except where the user's GLOBAL config sets/, 'the old exception keyed on the global setting is gone');
+});
+
+test('36a T-35a-11: rails.md cites no steps.md line number (the pointer is a step name)', () => {
+  assert.doesNotMatch(railsText(), /steps\.md:\d+/);
+});
+
+test('36a T-35a-12: steps.md Step 4.4 has a skip-path paragraph: side-effect warning first, pre-declared report-only or stop still honoured, P3 refuses under auto', () => {
+  const para = read(path.join(skillDir, 'references', 'steps.md')).split('\n').find((l) => l.startsWith('**The skip path'));
+  assert.ok(para, 'steps.md names the skip path in its own paragraph');
+  assert.match(para, /side-effect warning/, 'the warning prints first');
+  assert.match(para, /report-only or stop/, 'a pre-declared report-only or stop is still honoured');
+  assert.match(para, /P3/, 'under auto P3 still refuses');
+});
+
+test('36a T-35a-5: steps.md states the project-set size rule for the agent, and names the keys the hook emits', () => {
+  const steps = read(path.join(skillDir, 'references', 'steps.md'));
+  assert.match(steps, /project-set size key/);
+  assert.match(steps, /maxRounds, maxConcurrentSubagents, subagentTimeoutSeconds and fuzzTimeboxSeconds/);
 });
