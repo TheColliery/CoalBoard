@@ -2,6 +2,20 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
+## [Unreleased]
+
+### Security
+- A cloned repository's project config could lower the trigger bar, add a trigger, or raise a board-size key, and so start a paid board under a global `coalboardMode: auto` with no question. Now a project may only raise `triggerConfidence` and `triggerGradeFloor`. Under a global `auto`, a project-added trigger (`criticalPaths`, `criticalImports` or `criticalKeywords`) or a raised size key asks first, and the hook names the project config file. The hook enforces the two thresholds and four numeric size keys (`maxRounds`, `maxConcurrentSubagents`, `subagentTimeoutSeconds`, `fuzzTimeboxSeconds`), with hermetic tests. The other size keys are read by the agent only, so their rule is prose (`references/steps.md`, Step 0). The rule is one the agent follows, in the prose half; no code enforces it.
+- Affected versions, for the thresholds: v0.1.0-beta.1 through v2.9.26. The hook read `triggerConfidence` and `triggerGradeFloor` from the project overlay at v0.1.0-beta.1, v2.0.0 and v2.9.25; the tags between were not each read. For the four size keys: not read. The hook never read them at any tag, and the agent's read of them was not checked at the tags.
+
+### Fixed
+- The GATE 3 exception keys on the MERGED `applyConsent`. An explicit global `applyConsent` wins over the `rigor: relaxed` preset: `relaxed` with `applyConsent: true` in the global config keeps the apply question.
+- The skip path under `ask`. When the MERGED `applyConsent` is false, the side-effect warning prints first, then the staged fixes are applied and the report is written. A pre-declared report-only or stop is still honoured. Under `coalboardMode: auto`, P3 still refuses the skip.
+
+### Notes
+- Measured: the conductor's threshold test, 16 of 30 failed before the change; the clamp-prose pins, 5 of 34 failed before the change; mutants, 13 of 13 killed; suite, exit 0, 44 of 44 green; SKILL.md body, 23,704 bytes (cap 24,000; 23,576 before).
+- Owed: the GATE 3 run, that the skip path holds with a live write over 3 to 5 rounds an arm. The head adds its counts at FINAL CHECK.
+
 ## [2.9.26] - 2026-12-02
 
 Project config can no longer switch off the apply question; the Antigravity hook file ships
