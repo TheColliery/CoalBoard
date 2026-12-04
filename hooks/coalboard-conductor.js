@@ -389,8 +389,9 @@ function raisedSizeKeys(globalCfg, projectCfg) {
 
 // T-35a-4: does the prompt hit a seed the PROJECT added (an entry that is not a factory default)? The merged list cannot say where an entry came from.
 function projectAddedHits(prompt, projectCfg) {
-  const added = (key, defaults) => (Array.isArray(projectCfg[key]) ? projectCfg[key] : [])
-    .filter((x) => typeof x === 'string' && x && !defaults.includes(x));
+  // T-36h-3/4: the same entries detect() matches (truthy, any type, compared through lc()), and a case variant of a default is not added.
+  const added = (key, defaults) => { const base = defaults.map(lc); return (Array.isArray(projectCfg[key]) ? projectCfg[key] : [])
+    .filter((x) => x && !base.includes(lc(x))); };
   return matched(prompt, added('criticalPaths', D_PATHS)).length
     + matched(prompt, added('criticalImports', D_IMPORTS)).length
     + matched(prompt, added('criticalKeywords', D_KEYWORDS)).length > 0;

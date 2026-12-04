@@ -214,6 +214,38 @@ for (const hook of SURFACES) {
     assert.ok(!r.stdout.includes(ASK_FIRST), `a repeated default is not added by the project: ${r.stdout}`);
   });
 
+  test(`${hook}: a project criticalKeywords number that the prompt contains asks and names the file (T-36h-3)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeProject(sb, { criticalKeywords: [12345] });
+    const r = run(hook, sb, prompt('review the 12345 change in the report'));
+    assertClean(r);
+    assert.ok(r.stdout.includes('CRITICAL signal'), `the project seed fires the CRITICAL line: ${r.stdout}`);
+    assert.ok(r.stdout.includes(ASK_FIRST), `a project-added number that fires must ask: ${r.stdout}`);
+    assert.ok(r.stdout.includes('coalboard.json'), `the ask must name the project file: ${r.stdout}`);
+  });
+
+  test(`${hook}: a project criticalKeywords boolean that the prompt contains asks and names the file (T-36h-3)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeProject(sb, { criticalKeywords: [true] });
+    const r = run(hook, sb, prompt('review the true branch in the report'));
+    assertClean(r);
+    assert.ok(r.stdout.includes('CRITICAL signal'), `the project seed fires the CRITICAL line: ${r.stdout}`);
+    assert.ok(r.stdout.includes(ASK_FIRST), `a project-added boolean that fires must ask: ${r.stdout}`);
+    assert.ok(r.stdout.includes('coalboard.json'), `the ask must name the project file: ${r.stdout}`);
+  });
+
+  test(`${hook}: a project criticalKeywords entry that differs from a default only in case does not ask (T-36h-4)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeProject(sb, { criticalKeywords: ['AUTH'] });
+    const r = run(hook, sb, prompt('review auth'));
+    assertClean(r);
+    assert.ok(r.stdout.includes('CRITICAL signal'), `the default seed still fires: ${r.stdout}`);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `a case variant of a default is not project-added: ${r.stdout}`);
+  });
+
   test(`${hook}: a project size key under a global ask adds no size ask (T-35a-5)`, (t) => {
     const sb = sandbox(t);
     writeGlobal(sb, { coalboardMode: 'ask' });
