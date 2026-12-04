@@ -90,7 +90,7 @@ A recovery move inside a Step and not listed here is that step's mechanics, not 
 - **F4** — a lens looping on an unavailable tool → fail FAST, return "couldn't reach it — flagged" (steps.md Step 1).
 - **F5** — deadlock (consensus below `consensusThreshold`) → `contestedRound` cross-exam (high/nasa) → sub4 blind-solve → matched camp WINS / matches neither → the HUMAN (steps.md Step 3).
 - **F6** — verify FAILS → discard staging → climb ONCE (a stronger tier) or sub4 (one attempt) → still failing → the human + the post-mortem file (steps.md Step 4.6).
-- **F7** — near a budget/quota limit, or a spawn denial (references/rails.md · Grants & denials) → fewer workers, or inline-self for the WHOLE board, staged under `.coalboard/proposed/` with GATE 3 still asked — never main-as-one-lens (P11) (steps.md Steps 1–2); a missing `cb-*` type is the same case.
+- **F7** — near a budget/quota limit, or a spawn denial (references/rails.md · Grants & denials) → fewer workers, or inline-self for the WHOLE board, staged under the resolved `stagingDir` with GATE 3 still asked — never main-as-one-lens (P11) (steps.md Steps 1–2); a missing `cb-*` type is the same case.
 - **F8** — mid-run death / overflow / limit-hit → resume from the memory net on the un-done remainder (steps.md · Memory & resume).
 - **F9** — no user can answer this session → the board is not convened, nothing is applied (P2).
 - **F10** — an unverifiable tail (correlated blind spot · unprovable logic · an execute denial, references/rails.md · Grants & denials) → "could not verify — human decision", carried into GATE 3's digest, never a fake green (steps.md Step 4.2).

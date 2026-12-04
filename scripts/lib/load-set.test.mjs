@@ -167,7 +167,7 @@ test('29ow: references/steps.md and its plugin copy name CONFIRM as convene only
     assert.ok(a !== -1, `${rel} lacks the missing-type branch: ${BRANCH_START}`);
     const b = text.indexOf(BRANCH_END, a);
     const branch = text.slice(a, b === -1 ? undefined : b);
-    for (const token of ['`.coalboard/proposed/`', 'NOT-CHECKED', 'GATE 3']) {
+    for (const token of ['the resolved `stagingDir`', 'NOT-CHECKED', 'GATE 3']) {
       assert.ok(branch.includes(token), `${rel}: the missing-type branch lacks ${token}`);
     }
     assert.ok(!text.includes(OLD_SIGNOFF), `${rel} still says: ${OLD_SIGNOFF}`);
@@ -181,8 +181,8 @@ test('29ow: references/steps.md and its plugin copy name CONFIRM as convene only
 const carries = (text, phrases) => phrases.every((p) => text.includes(p));
 const onBoth = (rel) => [rel, path.join('plugin', rel)];
 const FAILMODES = 'skills/coalboard/references/failure-modes.md';
-const F7_PHRASES = ['staged under `.coalboard/proposed/` with GATE 3 still asked', 'a missing `cb-*` type is the same case'];
-const RAIL_PHRASE = 'keeps every write rail, and stages under `.coalboard/proposed/` until GATE 3';
+const F7_PHRASES = ['staged under the resolved `stagingDir` with GATE 3 still asked', 'a missing `cb-*` type is the same case'];
+const RAIL_PHRASE = 'keeps every write rail, and stages under the resolved `stagingDir` until GATE 3';
 const ACT_START = "The judge's verdict is not itself an ask.";
 const ACT_END = 'UNLESS one of these three fires';
 const ACT_PHRASE = 'the opinion run itself writes no file';

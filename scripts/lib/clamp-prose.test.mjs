@@ -325,9 +325,19 @@ test('36a T-35a-11 (run b): rails.md states the merged rule with no project true
 test('36a T-35a-12 (run b): the skip path restates item 5 inline: staged files only, the checker first, no live file and courier when it cannot run', () => {
   const para = linesWith(read(path.join(skillDir, 'references', 'steps.md')), '**The skip path:**')[0];
   assert.ok(para, 'the skip path paragraph exists');
-  assert.ok(para.includes('only the files staged under `.coalboard/proposed/` are applied'), 'only staged files are applied');
+  assert.ok(para.includes('only the files staged under the resolved `stagingDir` are applied'), 'only staged files are applied');
   assert.ok(para.includes('each one through the checker first, as item 5 says'), 'each file goes through the checker first');
   assert.ok(para.includes('if the checker cannot run, write NO live file and courier the fixes'), 'no live file and courier when the checker cannot run');
+});
+
+test('36h T-36h-5: the staging sites name the resolved stagingDir; the default path is defined once, at steps.md Step 1', () => {
+  const sites = ['skills/coalboard/references/steps.md', 'skills/coalboard/references/failure-modes.md', 'skills/coalboard/SKILL.md'];
+  const bare = /(?:staged|stages|staging) under `\.coalboard\/proposed\/`/;
+  for (const rel of sites) {
+    const hits = read(path.join(root, rel)).split('\n').filter((l) => bare.test(l));
+    assert.deepEqual(hits, [], `${rel} names the default path where the resolved stagingDir is meant`);
+  }
+  assert.ok(read(path.join(skillDir, 'references', 'steps.md')).includes('(def `.coalboard/proposed/`)'), 'the default is defined once at steps.md Step 1');
 });
 
 test('36a R8-6: the template line on applyConsent is a rule, not an inverted except (open ticket T-35a-13)', () => {
