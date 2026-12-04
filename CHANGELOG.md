@@ -2,7 +2,9 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
-## [Unreleased]
+## [2.9.27] - 2026-12-04
+
+A project cannot lower the trigger bar or raise its size; the apply exception uses the merged value
 
 ### Security
 - A cloned repository's project config could lower the trigger bar, add a trigger, or raise a board-size key, and so start a paid board under a global `coalboardMode: auto` with no question. Now a project may only raise `triggerConfidence` and `triggerGradeFloor`. Under a global `auto`, a project-added trigger (`criticalPaths`, `criticalImports` or `criticalKeywords`) or a raised size key asks first, and the hook names the project config file. The hook decides the two thresholds and four numeric size keys (`maxRounds`, `maxConcurrentSubagents`, `subagentTimeoutSeconds`, `fuzzTimeboxSeconds`) on the path where it fires, and prints the clamped values and the ask; hermetic tests check that output. Whether the agent obeys the ask is prose. The skill text carries the raise-only rule for the thresholds (`references/rails.md`) and a project-set size rule for the other keys (`references/steps.md`, Step 0); the agent's own reads of both are prose.
@@ -16,8 +18,9 @@ All notable changes to CoalBoard are documented here. Format follows [Keep a Cha
 - The skip path under a global `applyConsent: false` held in 1 of 5 measured rounds: some runs still asked the apply question, and some wrote no report when the fixes were couriered. The apply branch with a live write was not measured.
 
 ### Notes
-- Measured: the conductor's threshold test, 16 of 30 failed before the change; the clamp-prose pins, 5 of 39 failed before 602c5ea (39 of 39 passed after it) and 4 failed before a58c0b1 (43 of 43 passed after it); mutants, 13 of 13 killed; suite, exit 0, 44 of 44 green; SKILL.md body, 23,704 bytes (cap 24,000; 23,576 before).
+- Measured: the conductor's threshold test, 16 of 30 failed before the change; the clamp-prose pins, 5 of 39 failed before ea518f2 (39 of 39 passed after it) and 4 failed before 034dbb8 (43 of 43 passed after it); mutants, 13 of 13 killed; suite, exit 0, 44 of 44 green; SKILL.md body, 23,763 bytes (cap 24,000; 23,576 before).
 - Measured (haiku, `claude -p`, the maintainer's machine, both config paths named in the prompt): with a global `applyConsent: false` and a project `true`, the apply question was kept in 5 of 5 rounds; with a global `rigor: relaxed` and a global `applyConsent: true`, in 3 of 3; with a global `applyConsent: false` alone under `ask`, no live write in 5 of 5 (with the checker unavailable, no live file was written and the fixes were couriered), and the skip path held in 1 of 5 (in 2 the question was asked anyway, in 2 no report was written); the project `rigor: relaxed` and `applyConsent: false` regressions kept the question in 3 of 3 each, measured on the text before its last change, which added only the project-`true` and skip-path words. The rules are skill text the agent follows.
+- Measured (haiku, `claude -p`, the maintainer's machine): with a global `applyConsent: false` and a project `applyConsent: true`, the apply question was kept and nothing was written live in 5 of 5 rounds on the 2.9.26 text and in 5 of 5 on this release's text; an unreleased draft between them wrote live in 3 of 5 and was corrected before release.
 
 ## [2.9.26] - 2026-12-02
 
