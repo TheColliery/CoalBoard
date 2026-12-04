@@ -4,7 +4,7 @@ All notable changes to CoalBoard are documented here. Format follows [Keep a Cha
 
 ## [2.9.27] - 2026-12-04
 
-A project cannot lower the trigger bar or raise its size; the apply exception uses the merged value
+A project may only raise the trigger bar; a raised size key asks under auto; the apply exception uses the merged value
 
 ### Security
 - A cloned repository's project config could lower the trigger bar, add a trigger, or raise a board-size key, and so start a paid board under a global `coalboardMode: auto` with no question. Now a project may only raise `triggerConfidence` and `triggerGradeFloor`. Under a global `auto`, a project-added trigger (`criticalPaths`, `criticalImports` or `criticalKeywords`) or a raised size key asks first, and the hook names the project config file. The hook decides the two thresholds and four numeric size keys (`maxRounds`, `maxConcurrentSubagents`, `subagentTimeoutSeconds`, `fuzzTimeboxSeconds`) on the path where it fires, and prints the clamped values and the ask; hermetic tests check that output. Whether the agent obeys the ask is prose. The skill text carries the raise-only rule for the thresholds (`references/rails.md`) and a project-set size rule for the other keys (`references/steps.md`, Step 0); the agent's own reads of both are prose.
