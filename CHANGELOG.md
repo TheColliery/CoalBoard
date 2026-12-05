@@ -2,6 +2,20 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
+## [2.9.28] - 2026-12-05
+
+A project trigger that is a number or a boolean no longer skips the question under auto
+
+### Security
+- A cloned repository's project config could start a board with no question under a global `coalboardMode: auto`, through a trigger entry that is a number or a boolean rather than a string: the hook's check for project-added triggers kept only strings, while detection matched every entry. Now every entry detection can match counts, and is compared the way detection compares. Affected: v2.9.27. The hook decides the ask, and three new hermetic tests in `scripts/lib/conductor-clamp.test.mjs` show a number, a boolean and a case-variant factory trigger handled on both shipped copies; whether the agent obeys the ask is skill text it follows.
+
+### Fixed
+- A project trigger that differs from a factory trigger only in case (an upper-case spelling of a factory keyword, for example) no longer reads as project-added, so it no longer adds a question.
+- The skill text's staging sites (`references/steps.md`, `references/failure-modes.md` and `SKILL.md`) name the resolved `stagingDir`, not its default path, so a custom global `stagingDir` still has staged fixes to apply on the skip path.
+
+### Notes
+- Measured: the new tests failed before the change on both copies (the tests are in `14f7bd6`); suite 44 of 44 green; SKILL.md body 23,766 bytes (cap 24,000; 23,763 before), counted without the frontmatter.
+
 ## [2.9.27] - 2026-12-04
 
 A project may only raise the trigger bar; a raised size key asks under auto; the apply exception uses the merged value
