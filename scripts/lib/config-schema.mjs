@@ -52,7 +52,7 @@ export const CONFIG_SCHEMA = [
   { key: 'fuzzTimeboxSeconds', type: 'int', min: 5, max: 3600, flags: ['--fuzz-timebox'], help: 'Hard per-run cap so tier2Verify stays bounded-cost (default: 60)' },
   { key: 'formalCommand', type: 'str', flags: ['--formal'], help: 'OPTIONAL external formal-methods command (TLA+/Alloy/SPARK) for the most critical checkable properties; empty (default) = skip (no hard dependency — present-use/absent-degrade)' },
   { key: 'applyConsent', type: 'bool', flags: ['-a'], help: "Require GATE 3's apply consent (the staged diff) before writing to live files (default: true). Only the GLOBAL config can turn it off (or rigor:relaxed there, unless the GLOBAL config sets it explicitly); a project value can only keep it on" },
-  { key: 'stagingDir', type: 'str', flags: ['--staging'], help: 'Staging sandbox path, relative to the project (default: .coalboard/proposed/)' },
+  { key: 'stagingDir', type: 'str', flags: ['--staging'], help: 'Staging sandbox path inside .coalboard/, relative to the project; read from the GLOBAL config only (default: .coalboard/proposed/)' },
   // — strictness preset (bundles the above; individual keys override) —
   { key: 'rigor', type: 'enum', values: ['nasa', 'high', 'standard', 'relaxed'], flags: ['-R'], help: 'Strictness preset: relaxed | standard (default) | high | nasa. A preset that sets defaults for the keys above — "nasa" = maximum-paranoia (trust nothing, human signs off), NOT a 10^-9 / 0.01-defects-per-KLOC reliability claim' },
   // — self-update (series-standard, kind-1) —

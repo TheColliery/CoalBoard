@@ -97,6 +97,18 @@ test("main's own runs: Step 4.2 must point at the ledger and the references tabl
   assert.ok(checkRunSafety({ files: mutateLoad('| **MANDATORY before ANY command is run against a target**', '| on-demand') }).some((m) => /not as MANDATORY/.test(m)));
 });
 
+// 45f T-35a-16 (design §2): a verify harness is written inside the run's S3 run directory, named at steps.md Step 4.2 (the Verify
+// line) and in SKILL.md's On-disk ledger, in both copies. The S3 rule already forbids the session scratchpad; this pins the place.
+test('45f T-35a-16: steps.md Step 4.2 places a verify harness in the run directory, and SKILL.md names it, in both copies', () => {
+  for (const pre of ['skills/coalboard/', 'plugin/skills/coalboard/']) {
+    const verify = read(path.join(root, pre, 'references', 'steps.md')).split('\n').find((l) => l.startsWith('2. **Verify'));
+    assert.ok(verify, `${pre}steps.md carries the Step 4.2 Verify line`);
+    assert.ok(verify.includes("goes inside that run's S3 run directory"), `${pre}steps.md Step 4.2: a verify file goes inside the S3 run directory`);
+    assert.ok(verify.includes('never into the project or the session scratchpad'), `${pre}steps.md Step 4.2: never the project or the session scratchpad`);
+    assert.ok(read(path.join(root, pre, 'SKILL.md')).includes('any verify harness (steps.md Step 4.2)'), `${pre}SKILL.md names the verify harness in the run directory`);
+  }
+});
+
 test('the ledger parser reads ids, binds and proofs (S1 carries real paths and hashes as its proof)', () => {
   const rows = parseSafeguardLedger(realFiles().find((f) => f.rel === REF).text);
   assert.deepEqual(Object.keys(rows).sort(), ['N1', 'N2', 'S1', 'S2', 'S3', 'S4', 'S5']);

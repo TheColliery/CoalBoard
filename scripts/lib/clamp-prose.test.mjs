@@ -340,6 +340,34 @@ test('36h T-36h-5: the staging sites name the resolved stagingDir; the default p
   assert.ok(read(path.join(skillDir, 'references', 'steps.md')).includes('(def `.coalboard/proposed/`)'), 'the default is defined once at steps.md Step 1');
 });
 
+// 45f T-36l-1 (t450, widened by the reviewer's sweep, design §1 and §4): shipped text names the resolved stagingDir wherever the run
+// stages or deletes; the default path appears only at its three definition sites (steps.md Step 4, SKILL.md's key list, rails.md's fallback).
+// Both copies (source and plugin/) are read, the conductor's attended line included; README names stagingDir beside each default.
+const T361_FILES = [];
+for (const pre of ['', 'plugin/']) {
+  T361_FILES.push(`${pre}skills/coalboard/SKILL.md`);
+  for (const f of fs.readdirSync(path.join(root, pre, 'skills', 'coalboard', 'references'))) if (f.endsWith('.md')) T361_FILES.push(`${pre}skills/coalboard/references/${f}`);
+  for (const f of fs.readdirSync(path.join(root, pre, 'commands'))) if (f.endsWith('.md')) T361_FILES.push(`${pre}commands/${f}`);
+  T361_FILES.push(`${pre}hooks/coalboard-conductor.js`);
+}
+const t361Lines = (re) => T361_FILES.flatMap((rel) => read(path.join(root, rel)).split('\n').filter((l) => re.test(l)).map((line) => ({ rel, line })));
+const T361_DEF_SITES = ['(def `.coalboard/proposed/`)', 'falls back to `.coalboard/proposed/`', 'the resolved `stagingDir` (default `.coalboard/proposed/`)'];
+test('45f T-36l-1 (t450): the shipped text names the resolved stagingDir; the default path is defined at three sites only, in both copies', () => {
+  assert.deepEqual(t361Lines(/`proposed\/`|`\/proposed`/).map((h) => `${h.rel}: ${h.line.trim().slice(0, 140)}`), [], 'no backticked bare proposed/ or /proposed');
+  const def = t361Lines(/\.coalboard\/proposed\//);
+  const allowed = def.filter((h) => T361_DEF_SITES.some((s) => h.line.includes(s)));
+  assert.deepEqual(def.filter((h) => !allowed.includes(h)).map((h) => `${h.rel}: ${h.line.trim().slice(0, 140)}`), [], 'every .coalboard/proposed/ outside the three definition sites');
+  assert.equal(allowed.length, 8, 'three definition sites and the stats default, in each of the two copies');
+  for (const pre of ['', 'plugin/']) assert.ok(read(path.join(root, pre, 'commands', 'stats.md')).includes('the resolved `stagingDir`'), `${pre}commands/stats.md names the resolved stagingDir`);
+  const readme = read(path.join(root, 'README.md')).split('\n').filter((l) => l.includes('.coalboard/proposed/'));
+  assert.ok(readme.length >= 2, 'README names the default path');
+  for (const l of readme) assert.ok(l.includes('stagingDir'), `README names stagingDir beside the default path: ${l.trim().slice(0, 100)}`);
+  // 45f2 C12: the plugin README source (plugin-src/, built into plugin/README.md) names the staging place the same way.
+  const pluginReadme = read(path.join(root, 'plugin-src', 'README.md')).split('\n').filter((l) => /`proposed\/`|\.coalboard\/proposed\//.test(l));
+  assert.ok(pluginReadme.length >= 3, 'plugin-src README names the staging place on its three lines');
+  for (const l of pluginReadme) assert.ok(l.includes('stagingDir'), `plugin-src README names stagingDir beside the staging place: ${l.trim().slice(0, 100)}`);
+});
+
 test('36a R8-6: the template line on applyConsent is a rule, not an inverted except (open ticket T-35a-13)', () => {
   const lines = linesWith(read(path.join(root, 'platform-configs', '.coalboard.json')), 'turning this off removes it');
   assert.equal(lines.length, 1, 'exactly one template line states the off-removes-it rule for applyConsent');

@@ -186,7 +186,7 @@ const RAIL_PHRASE = 'keeps every write rail, and stages under the resolved `stag
 const ACT_START = "The judge's verdict is not itself an ask.";
 const ACT_END = 'UNLESS one of these three fires';
 const ACT_PHRASE = 'the opinion run itself writes no file';
-const LEDGER_PHRASES = ['S2 backup and S3 clone', 'On-disk output'];
+const LEDGER_PHRASES = ['S2 backup, S3 clone and any verify harness', 'On-disk output'];
 const actParagraph = (text) => {
   const a = text.indexOf(ACT_START);
   const b = a === -1 ? -1 : text.indexOf(ACT_END, a);
@@ -224,12 +224,13 @@ test('29qi pin 3: the opinion-lane ACT paragraph names no GATE 3 and no staging,
 });
 
 // T-29oh-3 ledger pin: the On-disk output ledger names the S2 backup and the S3 clone, the copies the skill writes before GATE 3.
+// 45f2: the On-disk ledger sentence still names the S2 backup and the S3 clone (and now the verify harness), in C9's words (45f T-35a-16).
 test('29qi ledger pin: SKILL.md\'s On-disk output ledger names the S2 backup and the S3 clone, on the source and the plugin copy', () => {
   for (const rel of onBoth(SKILL_REL)) {
     assert.ok(carries(read(path.join(root, rel)), LEDGER_PHRASES), `${rel} lacks a ledger phrase: ${LEDGER_PHRASES.join(' | ')}`);
   }
   const mutant = read(path.join(root, SKILL_REL)).replace(LEDGER_PHRASES[0], '');
-  assert.equal(carries(mutant, LEDGER_PHRASES), false, 'a ledger without the S2 backup and S3 clone must fail the pin');
+  assert.equal(carries(mutant, LEDGER_PHRASES), false, 'a ledger without the S2 backup, the S3 clone and the verify harness must fail the pin');
 });
 
 // 29qi M1 (INSPECT 29qi-4): each pointer to the pre-GATE-3 exceptions says the change the task asks for is never one of them and waits for GATE 3.

@@ -264,6 +264,18 @@ test('configure: a noFlag key (lensTiers) is rejected as an unrecognised flag, n
   } finally { clean(sb); }
 });
 
+// 45f C13 (T-36l-1, design §4): the help line for stagingDir states the rule a reader acts on: global config only, inside .coalboard/.
+test('configure (45f C13): --help says stagingDir is read from the GLOBAL config only and lives inside .coalboard/', () => {
+  const sb = sandbox();
+  try {
+    const r = run(['--help'], sb);
+    assert.strictEqual(r.status, 0);
+    const line = r.stdout.split('\n').find((l) => l.includes('stagingDir') || l.includes('--staging'));
+    assert.ok(line, '--help names the staging key');
+    assert.ok(r.stdout.includes('GLOBAL config only'), '--help states the global-only rule for stagingDir');
+  } finally { clean(sb); }
+});
+
 test('configure: --help lists every CLI-settable key and separately names the noFlag ones', () => {
   const sb = sandbox();
   try {

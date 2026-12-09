@@ -60,6 +60,18 @@ function writeGlobal(sb, cfg) {
   fs.writeFileSync(path.join(sb.home, '.claude', '.coalboard.json'), JSON.stringify(cfg));
 }
 
+// 45f C10 (T-36l-1, design §4): the attended line names the staging folder by its rule ("staged under .coalboard/"), not the default
+// path, which a global stagingDir can move. Real hook, both copies, attended "1".
+for (const hook of SURFACES) {
+  test(`${hook}: the attended start line names the staging folder as .coalboard/ and never proposed/ (C10)`, (t) => {
+    const sb = sandbox(t);
+    const r = run(hook, sb, '1', { hook_event_name: 'SessionStart' });
+    assertClean(r);
+    assert.ok(!r.stdout.includes('proposed/'), `the attended line must not name the default folder: ${r.stdout}`);
+    assert.ok(r.stdout.includes('staged under .coalboard/'), `the attended line names the .coalboard/ rule: ${r.stdout}`);
+  });
+}
+
 for (const hook of SURFACES) {
   test(`${hook}: attended "1" carries the attended sentence and no unattended one (SessionStart)`, (t) => {
     const sb = sandbox(t);
