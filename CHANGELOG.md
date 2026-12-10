@@ -2,18 +2,19 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
-## [Unreleased]
+## [2.9.29] - 2026-12-10
 
-The skill now tells the agent to clear staged files on a stop with a custom stagingDir
+The stop step now tells the agent to clear its files in a custom stagingDir
 
 ### Fixed
-- With a global `stagingDir` set, the skill now tells the agent that a GATE 3 `stop` deletes this run's staged files under the resolved `stagingDir`, not under the default `.coalboard/proposed/`; under 2.9.28's text a custom `stagingDir` could leave them behind. The GATE 3 disposition, the step text, the session-start line, `/coalboard stats`, the README and `configure --help` name the resolved `stagingDir` (default `.coalboard/proposed/`; set in the global config only, always inside `.coalboard/`). The attended session-start line says "staged under .coalboard/". This is a rule the agent follows; no code enforces it. [WALK FIGURES]
-- The skill now tells the agent (Step 4.2) that any file it writes to verify a fix (a test harness, a script, a fixture) goes inside that run's S3 run directory, never into the project or the session scratchpad, and is removed with the run directory at S5. The On-disk output ledger lists it. This is a rule the agent follows; no code enforces it. [PROBE FIGURES]
+- With a global `stagingDir` set, the skill now tells the agent that a GATE 3 `stop` deletes this run's staged files under the resolved `stagingDir`, not under the default `.coalboard/proposed/`; under 2.9.28's text a custom `stagingDir` could leave them behind. The GATE 3 disposition, the step text, `/coalboard stats`, the README and `configure --help` name the resolved `stagingDir` (default `.coalboard/proposed/`; set in the global config only, always inside `.coalboard/`). The attended session-start line says "staged under .coalboard/". This is a rule the agent follows; no code enforces it. Measured on this text: 24 of 24 rounds (four cases, haiku and sonnet, three rounds each) in which an agent read the skill's files and answered a set question named the right files to delete or keep at a stop (full board and inline board) and at report-only, and the right place for a harness. That shows the rule can be found in the text, not that an agent obeys it in a run. 2.9.28's text had no such rounds.
+- The skill now tells the agent (Step 4.2) that any file it writes to verify a fix (a test harness, a script, a fixture) goes inside that run's S3 run directory, never into the project or the session scratchpad, and is removed with the run directory at S5. The On-disk output ledger lists it. This is a rule the agent follows; no code enforces it. Measured in five board runs on each text (the main agent on haiku, its seats on haiku, sonnet or opus; no shell; `C:/ProgramData/CoalBoard` opened to the agent). On 2.9.28's text one run wrote verify files into the session scratchpad, one more tried to and was refused, and three did neither. On this text one run wrote one outside the home folder, one more tried to write one into the session scratchpad and was refused, and three did neither. An agent can still miss the rule, and five runs are too few to show a change.
 
 ### Notes
 - Four pins added, each red on 2.9.28 and green after the change: the staging-folder pin in `scripts/lib/clamp-prose.test.mjs` (1 of 45 red before, 45 of 45 after), the verify-harness pin in `scripts/lib/run-safety.test.mjs` (1 of 112 red before, 112 of 112 after), the attended-line pin in `scripts/lib/conductor-attended.test.mjs` (2 of 24 red before, 24 of 24 after, both hook copies) and the `configure --help` pin in `scripts/configure.test.mjs` (1 red before; 67 pass, 0 fail, 5 skipped of 72 after).
 - Suite: 44 of 44 green and verify PASS at `c331db2`.
-- Walks owed, none run: the board and inline-self stop and report-only cells for the staging folder, and the board cell for where a verify harness is written before GATE 3. The verify-harness probe re-run is owed too. No walk result is claimed.
+- Measured: SKILL.md body 23,868 bytes (cap 24,000; 23,766 before), counted without the frontmatter. The skill text measured is the one at `c331db2`, unchanged since.
+- `.github/dependabot.yml` is now the organization's shared file: Dependabot leaves the SkillEvaluator workflow alone, because its commit and its image digest must move together.
 
 ## [2.9.28] - 2026-12-05
 
