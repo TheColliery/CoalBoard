@@ -353,7 +353,8 @@ for (const pre of ['', 'plugin/']) {
 const t361Lines = (re) => T361_FILES.flatMap((rel) => read(path.join(root, rel)).split('\n').filter((l) => re.test(l)).map((line) => ({ rel, line })));
 const T361_DEF_SITES = ['(def `.coalboard/proposed/`)', 'falls back to `.coalboard/proposed/`', 'the resolved `stagingDir` (default `.coalboard/proposed/`)'];
 test('45f T-36l-1 (t450): the shipped text names the resolved stagingDir; the default path is defined at three sites only, in both copies', () => {
-  assert.deepEqual(t361Lines(/`proposed\/`|`\/proposed`/).map((h) => `${h.rel}: ${h.line.trim().slice(0, 140)}`), [], 'no backticked bare proposed/ or /proposed');
+  // 45f2 F3: a bare `proposed/` (in prose, backticked or not) is a violation; only the `.coalboard/proposed/` form is the default path.
+  assert.deepEqual(t361Lines(/(?<!\.coalboard\/)proposed\/|`\/proposed`/).map((h) => `${h.rel}: ${h.line.trim().slice(0, 140)}`), [], 'no bare proposed/ (backticked or in prose) or /proposed');
   const def = t361Lines(/\.coalboard\/proposed\//);
   const allowed = def.filter((h) => T361_DEF_SITES.some((s) => h.line.includes(s)));
   assert.deepEqual(def.filter((h) => !allowed.includes(h)).map((h) => `${h.rel}: ${h.line.trim().slice(0, 140)}`), [], 'every .coalboard/proposed/ outside the three definition sites');

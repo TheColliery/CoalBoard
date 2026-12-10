@@ -4,15 +4,15 @@ All notable changes to CoalBoard are documented here. Format follows [Keep a Cha
 
 ## [Unreleased]
 
-A stop under a custom stagingDir deletes staged files; verify harnesses stay in the run folder
+The skill now tells the agent to clear staged files on a stop with a custom stagingDir
 
 ### Fixed
-- With a global `stagingDir` set, a GATE 3 `stop` now deletes this run's staged files under the resolved `stagingDir`, not under the default `.coalboard/proposed/`, so they no longer stay behind. The GATE 3 disposition, the step text, the session-start line, `/coalboard stats`, the README and `configure --help` now name the resolved `stagingDir` (default `.coalboard/proposed/`; set in the global config only, always inside `.coalboard/`). The attended session-start line says "staged under .coalboard/".
-- Step 4.2 now says any file written to verify a fix (a test harness, a script, a fixture) goes inside that run's S3 run directory, never into the project or the session scratchpad, and is removed with the run directory at S5. The On-disk output ledger lists it.
+- With a global `stagingDir` set, the skill now tells the agent that a GATE 3 `stop` deletes this run's staged files under the resolved `stagingDir`, not under the default `.coalboard/proposed/`; under 2.9.28's text a custom `stagingDir` could leave them behind. The GATE 3 disposition, the step text, the session-start line, `/coalboard stats`, the README and `configure --help` name the resolved `stagingDir` (default `.coalboard/proposed/`; set in the global config only, always inside `.coalboard/`). The attended session-start line says "staged under .coalboard/". This is a rule the agent follows; no code enforces it. [WALK FIGURES]
+- The skill now tells the agent (Step 4.2) that any file it writes to verify a fix (a test harness, a script, a fixture) goes inside that run's S3 run directory, never into the project or the session scratchpad, and is removed with the run directory at S5. The On-disk output ledger lists it. This is a rule the agent follows; no code enforces it. [PROBE FIGURES]
 
 ### Notes
 - Four pins added, each red on 2.9.28 and green after the change: the staging-folder pin in `scripts/lib/clamp-prose.test.mjs` (1 of 45 red before, 45 of 45 after), the verify-harness pin in `scripts/lib/run-safety.test.mjs` (1 of 112 red before, 112 of 112 after), the attended-line pin in `scripts/lib/conductor-attended.test.mjs` (2 of 24 red before, 24 of 24 after, both hook copies) and the `configure --help` pin in `scripts/configure.test.mjs` (1 red before; 67 pass, 0 fail, 5 skipped of 72 after).
-- Suite: see the commit.
+- Suite: 44 of 44 green and verify PASS at `c331db2`.
 - Walks owed, none run: the board and inline-self stop and report-only cells for the staging folder, and the board cell for where a verify harness is written before GATE 3. The verify-harness probe re-run is owed too. No walk result is claimed.
 
 ## [2.9.28] - 2026-12-05

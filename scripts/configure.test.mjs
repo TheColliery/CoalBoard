@@ -270,9 +270,10 @@ test('configure (45f C13): --help says stagingDir is read from the GLOBAL config
   try {
     const r = run(['--help'], sb);
     assert.strictEqual(r.status, 0);
-    const line = r.stdout.split('\n').find((l) => l.includes('stagingDir') || l.includes('--staging'));
-    assert.ok(line, '--help names the staging key');
-    assert.ok(r.stdout.includes('GLOBAL config only'), '--help states the global-only rule for stagingDir');
+    const line = r.stdout.split('\n').find((l) => l.includes('--stagingDir'));
+    assert.ok(line, '--help lists the --stagingDir key');
+    assert.ok(line.includes('GLOBAL config only'), 'the stagingDir line states the global-only rule');
+    assert.ok(line.includes('inside .coalboard/'), 'the stagingDir line states the folder is inside .coalboard/');
   } finally { clean(sb); }
 });
 
