@@ -1,9 +1,8 @@
 // Zero-dep unit tests for scripts/lib/dist-compare.mjs (board #59 + its
 // findings-back, scripts-quality §2). Exercises the EXACT functions
-// verify.mjs's two src-vs-dist parity checks import and call: `textFilesEqual`
-// at the "plugin/ dist in sync with source" (SHIP-list, text-only) check, and
-// `filesEqual` at the "plugin/ dist has no orphan" (whole-tree, binary-safe)
-// check — not a standalone reimplementation.
+// verify.mjs's src-vs-dist checks import and call: `filesEqual` at the fresh-build check and the orphan check (binary-safe, T-56b1-1),
+// and `textFilesEqual`, which only this file calls now (kept; see dist-compare.mjs).
+// Not a standalone reimplementation.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

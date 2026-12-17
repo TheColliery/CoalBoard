@@ -324,8 +324,71 @@ function censusTree(plant) {
     fs.copyFileSync(path.join(root, f), path.join(tmp, f));
   }
   if (plant) fs.writeFileSync(path.join(tmp, 'scripts', 'lib', 'zz-planted.mjs'), 'spawnSync(' + "'git'" + ", ['status'], { cwd: '.', env: process.env });" + NL);
+  fs.copyFileSync(path.join(root, 'icon.png'), path.join(tmp, 'icon.png'));
+  fs.cpSync(path.join(root, 'assets'), path.join(tmp, 'assets'), { recursive: true });
   return tmp;
 }
+// T-56b1-1: the dist is checked against a fresh build of source, file by file. A shipped file that a kept list did not name (an agent, the
+// icon, a new reference) was never checked. distTree(plant) is the census tree with one planted defect; the control plants nothing.
+function distTree(plant) {
+  const tmp = censusTree(false);
+  if (plant === 'missing') fs.rmSync(path.join(tmp, 'plugin', 'agents', 'cb-data.md'));
+  if (plant === 'new-source') fs.writeFileSync(path.join(tmp, 'skills', 'coalboard', 'references', 'zz-new.md'), 'A new reference, with no build.' + NL);
+  if (plant === 'extra') fs.copyFileSync(path.join(root, 'CONTRIBUTING.md'), path.join(tmp, 'plugin', 'CONTRIBUTING.md'));
+  if (plant === 'no-build') fs.rmSync(path.join(tmp, 'icon.png'));
+  if (plant === 'icon') { const f = path.join(tmp, 'plugin', 'icon.png'); const b = fs.readFileSync(f); b[0] ^= 0xff; fs.writeFileSync(f, b); }
+  fs.mkdirSync(tmp + '-home', { recursive: true });
+  return tmp;
+}
+test('T-56b1-1 RED-FIRST: a shipped agent missing from plugin/ makes the verify gate FAIL, naming the file', (t) => {
+  const tmp = distTree('missing');
+  t.after(() => removeTree(tmp));
+  t.after(() => removeTree(tmp + '-home'));
+  const r = runVerifyIn(tmp);
+  assert.match(r.stdout, /FAIL plugin\/ dist equals a fresh build[^\n]*plugin\/agents\/cb-data\.md is missing/, r.stdout);
+  assert.notEqual(r.status, 0, 'a shipped file that plugin/ lacks fails the gate');
+});
+test('T-56b1-1 RED-FIRST: a new source reference that nothing builds makes the verify gate FAIL, naming the file', (t) => {
+  const tmp = distTree('new-source');
+  t.after(() => removeTree(tmp));
+  t.after(() => removeTree(tmp + '-home'));
+  const r = runVerifyIn(tmp);
+  assert.match(r.stdout, /FAIL plugin\/ dist equals a fresh build[^\n]*plugin\/skills\/coalboard\/references\/zz-new\.md is missing/, r.stdout);
+  assert.notEqual(r.status, 0, 'a source file with no build in plugin/ fails the gate');
+});
+test('T-56b1-1 CONTROL (the orphan check already names it on the old gate too): plugin/icon.png with one byte changed FAILs, naming the file', (t) => {
+  const tmp = distTree('icon');
+  t.after(() => removeTree(tmp));
+  t.after(() => removeTree(tmp + '-home'));
+  const r = runVerifyIn(tmp);
+  assert.match(r.stdout, /FAIL [^\n]*plugin\/icon\.png/, r.stdout);
+  assert.notEqual(r.status, 0, 'a stale icon fails the gate');
+});
+test('T-56b1-1: a file in plugin/ that the build does not make FAILs, although the repository root holds the same file', (t) => {
+  const tmp = distTree('extra');
+  t.after(() => removeTree(tmp));
+  t.after(() => removeTree(tmp + '-home'));
+  const r = runVerifyIn(tmp);
+  assert.match(r.stdout, /FAIL plugin\/ dist equals a fresh build[^\n]*plugin\/CONTRIBUTING\.md is not a file the build makes/, r.stdout);
+  assert.notEqual(r.status, 0);
+});
+test('T-56b1-1: a build that throws is one named FAIL, and the temp folder is gone', (t) => {
+  const tmp = distTree('no-build');
+  t.after(() => removeTree(tmp));
+  t.after(() => removeTree(tmp + '-home'));
+  const r = runVerifyIn(tmp);
+  assert.match(r.stdout, /FAIL plugin\/ dist equals a fresh build[^\n]*the build threw/, r.stdout);
+  assert.notEqual(r.status, 0);
+  const left = fs.readdirSync(tmp + '-home', { recursive: true }).map(String).filter((f) => f.includes('cb-dist-'));
+  assert.deepEqual(left, [], 'no cb-dist- folder is left behind');
+});
+test('T-56b1-1 control: an unplanted tree has no finding from the fresh-build check', (t) => {
+  const tmp = distTree(null);
+  t.after(() => removeTree(tmp));
+  t.after(() => removeTree(tmp + '-home'));
+  const r = runVerifyIn(tmp);
+  assert.doesNotMatch(r.stdout, /FAIL plugin\/ dist equals a fresh build/, r.stdout);
+});
 // 29bo (CWK3-001): plugin/README.md is the dist copy of plugin-src/README.md. Each RED-FIRST leg plants one defect in a copy of the tree and
 // asserts the gate names it; the control proves an unplanted copy has no plugin README finding.
 function docTree() {

@@ -5,6 +5,7 @@
 // absent lib is that section's FAIL line, never a link-time crash before the first check. 30a class (i): every git spawn carries a named
 // deadline, and a git that times out or is killed is a FAIL naming its cause; only an absent git (or no repository) is the named SKIP.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -64,36 +65,27 @@ check('CHANGELOG has an entry for the plugin.json version', () => {
   return cl.includes(`## [${version}]`) ? null : `CHANGELOG.md has no '## [${version}]' entry — add one before tagging`;
 });
 
-const SHIP = [
-  'skills/coalboard/SKILL.md',
-  'skills/coalboard/references/wizard.md',
-  'skills/coalboard/references/audit.md',
-  'skills/coalboard/references/lens-prompts.md',
-  'skills/coalboard/references/run-safety.md',
-  'skills/coalboard/references/source-set.md',
-  'hooks/coalboard-conductor.js',
-  'hooks/config-levels.js',
-  'hooks/project-root.js',
-  'hooks/hooks.json',
-  'commands/update.md',
-  'commands/stats.md',
-  '.claude-plugin/plugin.json',
-];
-await section('plugin/ dist in sync with source', async () => {
+// T-56b1-1: the dist is compared with a FRESH BUILD of source, file by file, so a shipped file that no list names is still checked.
+// The build goes into a temp folder this check made, removed in a finally. A build that throws is one named FAIL line.
+await section('plugin/ dist equals a fresh build of source, file by file', async () => {
   const dc = await lib('dist-compare.mjs');
-  check('plugin/ dist in sync with source', () => {
-    for (const rel of SHIP) {
-      const dst = path.join(root, 'plugin', rel);
-      if (!fs.existsSync(dst)) return `plugin/${rel} missing — run scripts/build-plugin.mjs`;
-      if (!dc.textFilesEqual(path.join(root, rel), dst)) {
-        return `plugin/${rel} is stale vs source — run scripts/build-plugin.mjs`;
-      }
-    }
-    return null;
-  });
+  const teardown = await lib('test-teardown.mjs');
+  const bd = await import(pathToFileURL(path.join(root, 'scripts', 'build-plugin.mjs')).href);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-dist-'));
+  try {
+    check('plugin/ dist equals a fresh build of source, file by file', () => {
+      let built;
+      try { built = bd.buildDist(path.join(tmp, 'dist'), root); }
+      catch (e) { return `the build threw (${e && e.message ? e.message.split('\n')[0] : e}); run scripts/build-plugin.mjs to see it`; }
+      const problems = dc.freshBuildProblems(built, path.join(root, 'plugin'));
+      return problems.length ? problems.join('; ') : null;
+    });
+  } finally {
+    teardown.removeTree(tmp);
+  }
 });
 
-// Both-direction (scripts-quality §1): SHIP above is source->dist; this walks the WHOLE
+// Both-direction (scripts-quality §1): the fresh-build check above is source->dist; this walks the WHOLE
 // dist tree so a 7th shipped file (a new command/skill/asset) cannot ship UNVERIFIED —
 // every dist file must have an in-sync source. (build-plugin cpSyncs whole dirs, so a
 // dist file's source is root/<same relative path>.)
