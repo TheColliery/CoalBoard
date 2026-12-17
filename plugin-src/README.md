@@ -26,12 +26,12 @@ Two other routes were measured on Windows at commit `9a95b29`. Each copies the s
 
 `hooks/hooks.json` wires two events. Each runs `node` on `hooks/coalboard-conductor.js` through the exec form. Neither entry sets a `matcher` or a `timeout`. The plugin root also carries an Antigravity `hooks.json` with no entries, so on the native Antigravity route it asks Antigravity to run no CoalBoard hook; whether Antigravity loads it is not measured.
 
-- **SessionStart** prints one line on the session context when any of these holds: the board contract, when `coalboardMode` is not `off`; a self-update note, when an update check is due; or a notice that a config file was unreadable or ignored. With none of them, it prints nothing.
+- **SessionStart** prints one line on the session context when any of these holds: the board contract, when `coalboardMode` is not `off`; a self-update note, when an update check is due; or a notice that a config file was unreadable, ignored, or not read because it sits above the project folder. With none of them, it prints nothing.
 - **UserPromptSubmit** prints nothing when `coalboardMode` is `off`. Otherwise it prints a line when the prompt matches the board's error-not-allowed keywords (security, crypto, migrations, high-precision math). A prompt in a non-Latin script with no such match gets a one-line reminder to judge the task by its meaning.
 
 Any other event produces no output. The script is fail-silent: it catches its own errors and exits without output. Its header states the contract: fail-silent, zero dependencies, no network, no spawn, no `process.exit`.
 
-**What it reads:** the global config `~/.claude/.coalboard.json`; and the project config. The project config is searched from the current folder upward, stopping before your home folder. In the first folder that holds one, the first of these that exists wins: `.claude/coal/coalboard.json`, `.agents/coal/coalboard.json`, `.gemini/coal/coalboard.json`, then the older `.claude/.coalboard.json` and `.coalboard.json`. It also reads the update-check stamp.
+**What it reads:** the global config `~/.claude/.coalboard.json`; and the project config. The project config is searched from the current folder upward, stopping before your home folder. Outside your home folder the search stops at the project folder: the folder the session started in, or the nearest folder above that you own, with a `.git` you own. In the first folder that holds one, the first of these that exists wins: `.claude/coal/coalboard.json`, `.agents/coal/coalboard.json`, `.gemini/coal/coalboard.json`, then the older `.claude/.coalboard.json` and `.coalboard.json`. It also reads the update-check stamp.
 
 **What it writes and deletes:** when an update check is due, it writes the timestamp to `~/.claude/coal/coalboard/update-check`. It deletes the older stamp at `~/.claude/.coalboard-update-check` once the new one is written. It writes no project config.
 

@@ -2,6 +2,27 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
+## [2.9.30] - 2026-12-17
+
+Outside your home folder, the session hook stops its config search at the project folder
+
+### Security
+- Outside your home folder, the session hook and `scripts/configure.mjs` now stop their search for the project config at the project folder; a folder above it no longer supplies the config. Affected: from `v1.0.5` through `v2.9.29`; fixed in 2.9.30.
+  - What counts now: the start folder's own `.git` counts whoever owns it. Above the start folder a `.git` counts only when you own both the folder and the `.git`; on Windows no owner can be read, so none does. The project folder is the start folder when a `.git` sits in it or when no `.git` that counts sits above it; otherwise it is the nearest folder above with a `.git` you own. The nearest config between the working folder and the project folder wins. A config above the project folder is not read, also when that project folder has a `.git` of yours.
+  - What you lose: when a folder above stops counting, every key of its config stops applying, and your global value, or the default, applies instead. Check these first: `coalboardMode` or `updateMode` set to `off` (or `ask` under a global `auto`), so the board may ask again or, under a global `auto`, start without asking; `applyConsent: true` under a global `false`, which kept the question before changes are applied; `fableConsent`, so the Fable question may be asked again; `maxRounds`, `maxConcurrentSubagents`, `subagentTimeoutSeconds` and `fuzzTimeboxSeconds`, where lowered; `triggerConfidence` and `triggerGradeFloor`, which return to your global value or the default; `criticalPaths`, `criticalImports` and `criticalKeywords`; `rigor` and `lenses`. A misnamed config file above the project folder is no longer reported either. Nothing is moved or deleted.
+  - What to do: start the session in the repository's top folder, the one with the `.git`. On macOS and Linux a repository you own still counts from its subfolders. For a folder with no `.git`, start the session in the folder that holds the config. Or put the config in the folder you open, at `.claude/coal/coalboard.json`, or use the global config.
+  - The notice: each time a session starts, resumes, is cleared or is compacted, the CoalBoard session-start line holds `NOT READ:` as its first config notice and names the folder whose config used to apply and no longer does. Its forms: the folder has a `.git` that cannot be confirmed as yours; the folder is outside your home folder, so a config there is read only by a session that starts in it; the folder is above the project folder, and a nearer `.git` marks the project folder. Each names the project folder and says what to do. It is not printed when the config is read from a folder that counts.
+  - Inside your home folder nothing changes, and the search never goes above it. A folder counts by where it really is, so a link in your home folder to a folder elsewhere is outside it. If your home folder is the top folder of a disk, every folder counts as outside it.
+  - `CLAUDE_PROJECT_DIR`: outside your home folder, a command that moves the session into a subfolder no longer changes the project folder.
+  - `node scripts/configure.mjs` follows the same rule and prints the same line; with no config found it writes a new one in the folder it was run in.
+  - Tests: `scripts/lib/config-levels.test.mjs`, `scripts/lib/project-root-owner.test.js`.
+
+### Changed
+- The room's test runner and its secret-gate test take the canon's copies (`b203ccf`, `4c450fe`). Room files only; nothing shipped.
+
+### Notes
+- Suite: `46 of 46` files green at `cad6a6b`. The new cells that were red on 2.9.29 (11 of 24 in the coder's count) are among the green files.
+
 ## [2.9.29] - 2026-12-10
 
 The stop step now tells the agent to clear its files in a custom stagingDir
