@@ -5,7 +5,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { physical, isInside, findMarkedRoot } = require('./project-root.js');
+const { physical, isInside, findMarkedRoot, ownedByRunner } = require('./project-root.js');
 
 const MAX_LEVELS = 40;
 
@@ -20,8 +20,8 @@ function isBelow(dir, root) {
 
 // levels: the folders whose config may be read, nearest first. top: the outermost one outside home, else null.
 // Inside home: today's walk, from the start folder up to (not including) home. Outside home: from the start folder
-// up to and including the project root (the nearest folder above it that is marked by a .git the runner owns, or the
-// start folder when none is). Nothing above that root is ever read.
+// up to and including the project root: the opened folder (CLAUDE_PROJECT_DIR when it holds the working folder, else the working folder) when a .git sits in it, else the nearest folder above it that a .git the runner owns marks, else the opened folder; and never above that folder.
+// Nothing above that root is ever read.
 function configLevels(cwd, home, projectDir) {
   const here = physical(cwd);
   const homeAbs = physical(home);
@@ -50,11 +50,19 @@ function notReadLine(cwd, home, projectDir, hasConfig, canonicalRel) {
   if (levels.some((d) => hasConfig(d))) return null;
   const old = findMarkedRoot(here, home, hasConfig, true);
   if (old === null || old === homeAbs) return null;
+  // The search reads at most MAX_LEVELS folders, the working folder first: a config further up was never searched, so no notice names it.
+  let depth = 0;
+  for (let dir = here; dir !== old && depth < MAX_LEVELS; dir = path.dirname(dir)) depth++;
+  if (depth >= MAX_LEVELS) return null;
   const homeWord = path.dirname(homeAbs) === homeAbs
     ? 'is not counted as inside your home folder, which is the top folder of the disk'
     : 'is outside your home folder';
   const topName = oneLine(top);
-  if (fs.existsSync(path.join(old, '.git'))) {
+  const oldGit = path.join(old, '.git');
+  if (ownedByRunner(old, oldGit)) { // confirmed as the runner's: the project folder below it has a .git, so that one marks the project
+    return `NOT READ: ${oneLine(old)} is above the project folder ${topName}, which has a .git of its own, so no config is read from ${oneLine(old)}. If ${oneLine(old)} is your project, start the session in it. Otherwise put the config at ${oneLine(path.join(top, canonicalRel))}.`;
+  }
+  if (fs.existsSync(oldGit)) {
     return `NOT READ: ${oneLine(old)} has a .git but could not be confirmed as yours, so no config is read from it; the project folder is now ${topName}. If ${oneLine(old)} is your project, start the session in it.`;
   }
   return `NOT READ: ${oneLine(old)} ${homeWord}, so a config file there is read only by a session that starts in it; the project folder is now ${topName}. If ${oneLine(old)} is your project, start the session in it. Otherwise put the config at ${oneLine(path.join(top, canonicalRel))}.`;

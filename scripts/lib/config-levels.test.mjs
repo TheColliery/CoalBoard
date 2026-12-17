@@ -36,6 +36,7 @@ function gitDir(folder) { return mk(path.join(folder, '.git')); }
 
 // A fresh fixture root for one cell. Returns the realpath, so every compare is on the resolved spelling.
 function fixture(t) {
+  // The owner stand-in calls every .git above the runner's own, so a temp folder inside a repository reads as one: the owner cells need the temp root outside one.
   const root = physical(fs.mkdtempSync(path.join(os.tmpdir(), 'cl-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
@@ -407,4 +408,75 @@ test('configure: a .git above cwd that is not the runner\'s: the write goes to t
   assert.equal(r.status, 0, r.stderr);
   assert.equal(fs.readFileSync(path.join(repo, CANON_REL), 'utf8'), LOUD, 'the config of the folder that is not the runner\'s is left as it was');
   assert.equal(JSON.parse(fs.readFileSync(path.join(proj, CANON_REL), 'utf8')).coalboardMode, 'off', 'the write lands in the start folder');
+});
+
+const { install } = require('./owner-stand-in.cjs');
+const hasCanon = (d) => fs.existsSync(path.join(d, CANON_REL));
+function asRunner(t) { t.after(install(fs, {})); } // every path is the runner's
+
+test('CLAUDE_PROJECT_DIR naming the opened folder keeps it in the list when a nearer folder has a .git of its own', (t) => {
+  const root = fixture(t); asRunner(t);
+  const opened = mk(path.join(root, 'opened')); gitDir(mk(path.join(opened, 'mid')));
+  const cwd = mk(path.join(opened, 'mid', 'sub'));
+  assert.deepEqual(configLevels(cwd, mk(path.join(root, 'home')), opened).levels, [cwd, path.join(opened, 'mid'), opened]);
+});
+
+test('a .git the runner owns above the opened folder marks the project, with CLAUDE_PROJECT_DIR set', (t) => {
+  const root = fixture(t); asRunner(t);
+  const big = mk(path.join(root, 'big')); gitDir(big);
+  const opened = mk(path.join(big, 'opened')); const cwd = mk(path.join(opened, 'sub'));
+  assert.equal(configLevels(cwd, mk(path.join(root, 'home')), opened).top, big);
+});
+
+test('no notice when the config in the opened folder is read through CLAUDE_PROJECT_DIR', (t) => {
+  const root = fixture(t);
+  const opened = mk(path.join(root, 'opened')); putConfig(opened);
+  assert.equal(notReadLine(mk(path.join(opened, 'sub')), mk(path.join(root, 'home')), opened, hasCanon, CANON_REL), null);
+});
+
+test('the notice names the folder that is not read, the project folder, and where the config belongs', (t) => {
+  const root = fixture(t);
+  const cfg = mk(path.join(root, 'cfg')); putConfig(cfg); const cwd = mk(path.join(cfg, 'proj'));
+  assert.equal(notReadLine(cwd, mk(path.join(root, 'home')), undefined, hasCanon, CANON_REL),
+    `NOT READ: ${cfg} is outside your home folder, so a config file there is read only by a session that starts in it; the project folder is now ${cwd}. If ${cfg} is your project, start the session in it. Otherwise put the config at ${path.join(cwd, CANON_REL)}.`);
+});
+
+test('the notice does not say a folder could not be confirmed as yours when it was: a nearer .git marks the project', (t) => {
+  const root = fixture(t); asRunner(t);
+  const outer = mk(path.join(root, 'outer')); gitDir(outer); putConfig(outer);
+  const inner = mk(path.join(outer, 'inner')); gitDir(inner);
+  const line = notReadLine(inner, mk(path.join(root, 'home')), undefined, hasCanon, CANON_REL);
+  assert.doesNotMatch(line, /could not be confirmed as yours/);
+  assert.equal(line, `NOT READ: ${outer} is above the project folder ${inner}, which has a .git of its own, so no config is read from ${outer}. If ${outer} is your project, start the session in it. Otherwise put the config at ${path.join(inner, CANON_REL)}.`);
+});
+
+test('SessionStart prints the NOT READ line before the other config notices', (t) => {
+  const root = fixture(t);
+  const cfg = mk(path.join(root, 'cfg')); putConfig(cfg); const cwd = mk(path.join(cfg, 'proj'));
+  fs.writeFileSync(path.join(cwd, 'coalboard.json'), '{}'); // a near-miss name in the start folder
+  const { stdout } = runHook(HOOKS[0][1], { cwd, home: mk(path.join(root, 'home')), root });
+  assert.ok(stdout.indexOf('NOT READ: ') !== -1 && stdout.indexOf('NOT READ: ') < stdout.indexOf('IGNORED: '), stdout);
+  assert.doesNotMatch(stdout, /IGNORED: NOT READ/);
+});
+
+test('configure: CLAUDE_PROJECT_DIR naming the opened folder sends the write to the config the hook reads there', (t) => {
+  const root = fixture(t);
+  const home = mk(path.join(root, 'home')); const opened = mk(path.join(root, 'opened')); const f = putConfig(opened, LOUD); const cwd = mk(path.join(opened, 'sub'));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, TEMP: root, TMP: root, TMPDIR: root, CLAUDE_PROJECT_DIR: opened };
+  delete env.NODE_OPTIONS;
+  const r = spawnSync(process.execPath, [path.join(ROOM, 'scripts', 'configure.mjs'), '--coalboardMode', 'off'], { cwd, encoding: 'utf8', timeout: 60000, env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).coalboardMode, 'off');
+  assert.ok(!fs.existsSync(path.join(cwd, CANON_REL)), 'no second config in the subfolder');
+});
+
+// The search reads at most 40 folders, the working folder first: a config further up was never searched, so no notice names it.
+function chainBelow(base, n) { let d = base; for (let i = 0; i < n; i++) d = path.join(d, 'd'); return mk(d); }
+test('a notice names a config only within the 40 folders the search reads: none for one 45 folders up, one for one 39 folders up', (t) => {
+  const root = fixture(t);
+  const home = mk(path.join(root, 'home'));
+  const far = mk(path.join(root, 'far')); putConfig(far);
+  assert.equal(notReadLine(chainBelow(far, 45), home, undefined, hasCanon, CANON_REL), null, 'a config 45 folders up was never searched: no notice');
+  const near = mk(path.join(root, 'near')); putConfig(near);
+  assert.match(notReadLine(chainBelow(near, 39), home, undefined, hasCanon, CANON_REL), /^NOT READ: /, 'a config 39 folders up is searched: a notice');
 });

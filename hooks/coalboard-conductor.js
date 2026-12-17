@@ -212,8 +212,7 @@ function isCandidateElsewhere(p, dir) {
 // WHICH folders are walked is decided once, by hooks/config-levels.js (configLevels), which scripts/configure.mjs
 // asks too, so a value this tool writes is read back by the hook. Inside your home folder the walk stops BEFORE
 // home (home's config is the GLOBAL, already read), as before. Outside it, the walk goes from the start folder up
-// to the project folder (CLAUDE_PROJECT_DIR when it holds the start folder, else the nearest folder above it that
-// a .git the runner owns marks, else the start folder) and never above that folder.
+// to the project folder: the opened folder (CLAUDE_PROJECT_DIR when it holds the working folder, else the working folder) when a .git sits in it, else the nearest folder above it that a .git the runner owns marks, else the opened folder; and never above that folder.
 // At EACH folder all 5 read-order candidates are checked before moving to the parent, so the nearest folder wins.
 // Returns { file, folder, legacyDir, ignored, notRead }: `file` = the config found (null if none); `folder` = the
 // folder that candidate must resolve inside; `legacyDir` = the folder whose LEGACY shape supplied it (null when a
