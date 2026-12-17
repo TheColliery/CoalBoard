@@ -148,8 +148,9 @@ test('coalboardMode:off + updateMode:off -> fully silent on every event', () => 
 });
 
 test('project config read from a PARENT when cwd is a subdir (cwd walk-up, round-4 #2)', () => {
-  const root = mk();
-  const home = mk(); // a DIFFERENT home so the GLOBAL read finds nothing — only the walk-up can supply the config
+  const home = mk(); // the sandboxed home (the GLOBAL read finds nothing here)
+  const root = path.join(home, 'proj'); // the project sits INSIDE home: a project outside home with no .git is not walked (config-levels.js)
+  fs.mkdirSync(root, { recursive: true });
   try {
     writeCfg(root, { coalboardMode: 'off' });           // config at the project ROOT
     const sub = path.join(root, 'pkg', 'src');

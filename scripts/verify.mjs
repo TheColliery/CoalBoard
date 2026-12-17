@@ -72,6 +72,8 @@ const SHIP = [
   'skills/coalboard/references/run-safety.md',
   'skills/coalboard/references/source-set.md',
   'hooks/coalboard-conductor.js',
+  'hooks/config-levels.js',
+  'hooks/project-root.js',
   'hooks/hooks.json',
   'commands/update.md',
   'commands/stats.md',

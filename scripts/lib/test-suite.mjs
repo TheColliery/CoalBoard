@@ -28,7 +28,7 @@ export function driftProblems(repo, tests, dirs = ['scripts', 'scripts/lib']) {
   for (const dir of dirs) {
     const full = path.join(repo, dir);
     if (!fs.existsSync(full)) continue;
-    for (const f of fs.readdirSync(full)) if (f.endsWith('.test.mjs')) onDisk.push(`${dir}/${f}`);
+    for (const f of fs.readdirSync(full)) if (f.endsWith('.test.mjs') || f.endsWith('.test.js')) onDisk.push(`${dir}/${f}`);
   }
   const orphans = onDisk.filter((f) => !tests.includes(f));
   if (orphans.length) problems.push(`${orphans.length} on-disk test(s) NOT in the suite — ${orphans.join(', ')}. Add to scripts/test.mjs.`);

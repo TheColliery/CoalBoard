@@ -13,6 +13,8 @@
 //     single git-marker ROOT then checks candidates once at that level;
 //     CoalBoard's own conductor has NO root-marker concept — it checks all
 //     5 read-order candidates at EVERY directory level from cwd up to home
+//     (inside home) or up to the project folder (outside home, hooks/config-
+//     levels.js), and the folder list is that module's, shared with the hook
 //     (the conductor's own comment: "this room's existing upward walk has
 //     no root-marker concept, unlike CoalWash's findProjectRoot"). Porting
 //     CM's git-root shape here would give the CLI a DIFFERENT read order
@@ -46,14 +48,21 @@
 //   - findProjectCfg (below) takes a startDir parameter instead of reading
 //     process.cwd() internally the way the hook's own findProjectCfg does --
 //     needed so the CLI's root-walk is testable against a sandboxed
-//     directory without mutating the real process.cwd() per test.
+//     directory without mutating the real process.cwd() per test. Both ask
+//     hooks/config-levels.js for the folders, so the CLI and the hook read the
+//     same folders; when no config is found, main prints the NOT READ line
+//     (the config above the project folder that the hook will not read).
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { createRequire } from 'module';
 import { spawnSync } from 'child_process';
 import { CONFIG_SCHEMA, validateValue, validateConfig } from './lib/config-schema.mjs';
 import { gitEnv } from './lib/git-env.mjs';
 import { ConfigWriteRefused, mkdirRepoParents, refuseIfReadOnly, refuseLinkedTarget } from './lib/repo-fs.mjs';
+
+// The hook's folder rule, loaded as the hook loads it (CommonJS, from hooks/). One answer, two readers.
+const { configLevels, notReadLine } = createRequire(import.meta.url)('../hooks/config-levels.js');
 
 // True when a .git entry (a directory, or the file of a linked worktree) sits in the file's directory or any directory above it.
 function insideRepoTree(file) {
@@ -118,16 +127,11 @@ function findProjectCfg(startDir) {
   let homeDir;
   try { homeDir = os.homedir(); }
   catch (e) { throw new Error(`cannot read the home directory (${e.code || e.message}), so the project config cannot be located`, { cause: e }); }
-  const home = physical(homeDir);
-  let dir = physical(startDir);
-  for (let i = 0; i < 40; i++) {
-    if (dir === home) break;
+  // The folders the hook reads, nearest first (hooks/config-levels.js): the same list, so a write lands where the hook reads.
+  for (const dir of configLevels(startDir, homeDir, process.env.CLAUDE_PROJECT_DIR).levels) {
     for (const f of projectCandidates(dir)) {
       if (fs.existsSync(f)) return f;
     }
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
   }
   return null;
 }
@@ -342,7 +346,14 @@ function main() {
   let globalCfg = null;
   try {
     if (isGlobal) globalCfg = path.join(os.homedir(), '.claude', '.coalboard.json'); // LOW-3 (30a-rev2): --global reads the home folder too, so it refuses by name as well
-    else foundCfg = findProjectCfg(cwd);
+    else {
+      foundCfg = findProjectCfg(cwd);
+      // No config in the folders the hook reads: say what it will NOT read (a config above the project folder), before the new file is written.
+      if (foundCfg === null) {
+        const notRead = notReadLine(cwd, os.homedir(), process.env.CLAUDE_PROJECT_DIR, (d) => projectCandidates(d).some((f) => fs.existsSync(f)), path.join('.claude', 'coal', 'coalboard.json'));
+        if (notRead) console.error(notRead);
+      }
+    }
   } catch (e) { console.error(`Error: ${e.message}. Nothing was written.`); process.exitCode = 1; return; } // 30a class (iv): refused by name
   const readPath = isGlobal ? globalCfg : (foundCfg ?? ownDirDefault(cwd));
   const writePath = isGlobal

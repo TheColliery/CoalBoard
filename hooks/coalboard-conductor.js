@@ -130,20 +130,6 @@ function readProjectConfig(file, folder) {
   return parseConfig(content);
 }
 
-// realpath a dir to its PHYSICAL path, falling back to a lexical resolve if realpath
-// throws (an absent dir has no realpath) — so the stop-at-home compare is like-for-like.
-// macOS's os.tmpdir() (and any symlinked HOME) is a symlink: process.cwd() returns the
-// realpath (/private/var/...) while os.homedir() returns the raw HOME env (/var/...), so
-// a lexical `dir === home` NEVER matches and the walk escapes above home (CoalHearth
-// beta.3 realpath-both-sides lesson; same class as CoalFace v0.1.0-beta.2). Resolve BOTH
-// sides before comparing, through `.native` (CWK-125): plain realpathSync does NOT expand a Windows 8.3
-// short name, so a cwd and a USERPROFILE spelling one directory two ways never compared equal and the
-// walk escaped ABOVE home onto a foreign config (node/runtime.md section 4 -- an identity compare, so
-// both sides through one resolver; the allowlist case in that section does not apply here).
-function physical(p) {
-  try { return fs.realpathSync.native(p); } catch { return path.resolve(p); }
-}
-
 // Namespace campaign (#69+#39, owner-designated 2026-08-08). Per-project config lives
 // under an agent dir, never bare at the project root -- and CoalBoard's actual PRE-
 // migration shape was already NESTED (`.claude/.coalboard.json`), not a bare root
@@ -222,27 +208,29 @@ function isCandidateElsewhere(p, dir) {
   return projectCandidates(up).includes(p) || projectCandidates(up2).includes(p);
 }
 
-// Find the nearest project config by walking UP from cwd (a CC hook cwd may be a SUBDIR,
-// not the project root -- Phoenix #10: resolve the project root, do not trust raw cwd).
-// At EACH level, check all 5 read-order candidates above before moving to the parent --
-// this room's existing upward walk has NO root-marker concept (unlike CoalWash's
-// findProjectRoot), so the read order is applied per-level rather than by first resolving
-// a single root, which would change existing nearest-wins-per-level behavior. STOP at the
-// home dir (its config is the GLOBAL, already read); never walk ABOVE home -- nothing above
-// your home dir is "this project" (Phoenix #10 sandbox-compliance: do not escape upward into
-// another scope's config; also keeps the hermetic test from reading the real ~/.claude). Issue #2 f/u.
-// Returns { file, folder, legacyDir, ignored }: `file` = the config found (null if none); `folder` = the folder that file must resolve inside (see resolveInside); `legacyDir` = the
-// level whose LEGACY shape supplied it (null when a canonical path did, or nothing was found);
-// `ignored` = near-miss paths (strayCandidates) present at the levels visited, INCLUDING the level
-// that supplied the config, never above it (the walk returns there). `ignored` stays empty unless
-// `withStrays` (SessionStart only: the sweep's stats are pure cost on every other event).
+// Find the nearest project config by walking UP from cwd (a CC hook cwd may be a SUBDIR of the project).
+// WHICH folders are walked is decided once, by hooks/config-levels.js (configLevels), which scripts/configure.mjs
+// asks too, so a value this tool writes is read back by the hook. Inside your home folder the walk stops BEFORE
+// home (home's config is the GLOBAL, already read), as before. Outside it, the walk goes from the start folder up
+// to the project folder (CLAUDE_PROJECT_DIR when it holds the start folder, else the nearest folder above it that
+// a .git the runner owns marks, else the start folder) and never above that folder.
+// At EACH folder all 5 read-order candidates are checked before moving to the parent, so the nearest folder wins.
+// Returns { file, folder, legacyDir, ignored, notRead }: `file` = the config found (null if none); `folder` = the
+// folder that candidate must resolve inside; `legacyDir` = the folder whose LEGACY shape supplied it (null when a
+// canonical path did, or nothing was found); `ignored` = near-miss paths (strayCandidates) present at the folders
+// visited, INCLUDING the folder that supplied the config, never above it. `notRead` = the NOT READ line for a
+// config above the project folder that is not read (notReadLine; SessionStart only). `ignored` and `notRead` stay
+// empty unless `withStrays` (SessionStart only: the sweep's stats are pure cost on every other event).
 function findProjectCfg(withStrays) {
-  const out = { file: null, folder: null, legacyDir: null, ignored: [] };
+  const out = { file: null, folder: null, legacyDir: null, ignored: [], notRead: null };
   try {
-    const home = physical(os.homedir());
-    let dir = physical(process.cwd());
-    for (let i = 0; i < 40; i++) {
-      if (dir === home) break; // reached home: its config is the GLOBAL (already read), and nothing above home is "this project"
+    const { configLevels, notReadLine } = require('./config-levels.js');
+    const home = os.homedir();
+    const projectDir = process.env.CLAUDE_PROJECT_DIR;
+    if (withStrays) {
+      out.notRead = notReadLine(process.cwd(), home, projectDir, (d) => projectCandidates(d).some((f) => fs.existsSync(f)), path.join('.claude', 'coal', 'coalboard.json'));
+    }
+    for (const dir of configLevels(process.cwd(), home, projectDir).levels) {
       if (withStrays) {
         for (const f of strayCandidates(dir)) {
           // isCandidateElsewhere: a candidate of a nearer/farther level is never "not a config path";
@@ -261,9 +249,6 @@ function findProjectCfg(withStrays) {
         if (at >= AGENT_DIR_ORDER.length) out.legacyDir = dir; // past the canonical three = a deprecated legacy shape
         return out;
       }
-      const parent = path.dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
     }
   } catch {}
   return out;
@@ -286,10 +271,16 @@ function legacyTarget(file) {
   const d = path.dirname(file);
   return AGENT_DIR_ORDER.includes(path.basename(d)) ? path.join(d, 'coal', 'coalboard.json') : path.join(d, '.claude', 'coal', 'coalboard.json');
 }
+// The one-line rule of hooks/config-levels.js. A module that is missing gets the same rule written here, so a notice still prints one line.
+function oneLine(s) {
+  try { return require('./config-levels.js').oneLine(s); }
+  catch { return String(s).replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, '?'); }
+}
 function cfgNotices(proj) {
   try {
-    const clean = (s) => String(s).replace(/\p{Cc}/gu, '?');
+    const clean = oneLine;
     const out = [];
+    if (proj.notRead) out.push(proj.notRead); // the NOT READ line comes first, once
     // UMB-174 (b): ONE flock string (every room verbatim). CWK-135 (a): the line names the path of the TIER that
     // failed -- the PROJECT tier keeps the flock literal (canonical = .claude/coal/coalboard.json), the GLOBAL tier
     // names the global file's OWN path, because a global config has no project location to move to.
@@ -406,7 +397,7 @@ function autoAskNote(cfg, projectCfg, globalCfg, proj, prompt) {
   const raised = raisedSizeKeys(globalCfg, projectCfg);
   if (raised.length) reasons.push(`the project config raises ${raised.join(', ')} past the global value or the default`);
   if (!reasons.length) return '';
-  const file = String(proj.file || '').replace(/\p{Cc}/gu, '?');
+  const file = oneLine(proj.file || '');
   return ` ASK FIRST, never auto-convene: coalboardMode is auto and ${reasons.join(', and ')} (the bill names the project config ${file}). Ask the user before any board run.`;
 }
 

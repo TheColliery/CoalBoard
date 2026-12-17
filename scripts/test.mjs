@@ -59,6 +59,8 @@ const TESTS = [
   'scripts/lib/configure-reader.test.mjs',
   'scripts/lib/configure-toctou.test.mjs',
   'scripts/lib/conductor-toctou.test.mjs',
+  'scripts/lib/config-levels.test.mjs',
+  'scripts/lib/project-root-owner.test.js',
   'scripts/verify.test.mjs',
 ];
 
