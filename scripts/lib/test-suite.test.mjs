@@ -9,6 +9,27 @@ import path from 'node:path';
 import { driftProblems, runSuite } from './test-suite.mjs';
 
 const LIMITS = { heapMb: 512, fileTimeoutMs: 20000, deadlineMs: 60000 };
+
+// A test file started from here gets this process's environment minus every GIT_ name: under a commit hook the
+// parent carries GIT_DIR and GIT_INDEX_FILE, and a child that runs git would write into the repository being committed.
+function noGitEnv() {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (/^GIT_/i.test(k)) delete env[k];
+  return env;
+}
+
+test('a test file started from this file gets no GIT_ name, even when this process has one', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-gitenv-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const probe = path.join(dir, 'probe.mjs');
+  fs.writeFileSync(probe, "process.stdout.write(Object.keys(process.env).filter((k) => /^GIT_/i.test(k)).join(','));\n");
+  const prev = process.env.GIT_DIR;
+  process.env.GIT_DIR = dir;
+  t.after(() => { if (prev === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = prev; });
+  const r = spawnSync(process.execPath, [probe], { encoding: 'utf8', timeout: 30000, env: noGitEnv() });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, '', 'the child was handed no GIT_ name');
+});
 const FILES = {
   'ok.test.mjs': "import { test } from 'node:test';\ntest('real check', () => {});\n",
   'bad.test.mjs': "import { test } from 'node:test'; import assert from 'node:assert/strict';\ntest('bad one', () => assert.equal(1, 2));\n",
@@ -50,7 +71,7 @@ test('a roster of passing files is green: exit 0, one summary line reconciled ag
 test('RED-FIRST 09a: a file that exits 0 before its tests registered is VACUOUS and the suite is RED, whatever its exit code says', async (t) => {
   const repo = repoWith(t, ['ok.test.mjs', 'vacuous.test.mjs']);
   // the premise: run alone, the vacuous file exits 0 and prints a pass line, exactly what an exit-code gate would believe
-  const alone = spawnSync(process.execPath, ['--test', 'scripts/vacuous.test.mjs'], { cwd: repo, encoding: 'utf8', timeout: 30000 });
+  const alone = spawnSync(process.execPath, ['--test', 'scripts/vacuous.test.mjs'], { cwd: repo, encoding: 'utf8', timeout: 30000, env: noGitEnv() });
   assert.equal(alone.status, 0, 'precondition: the vacuous fixture exits 0 on its own');
   const r = await suite(repo, ['scripts/ok.test.mjs', 'scripts/vacuous.test.mjs']);
   assert.equal(r.code, 1, 'a vacuous file turns the suite red');
