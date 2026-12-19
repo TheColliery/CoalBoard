@@ -139,12 +139,9 @@
     "nasa":     { "data": "opus",   "truth": "fable",  "feeling": "opus",   "adversary": "fable" }
   },
 
-  // ## Consent to seat Fable (the fable alias, Claude Code's default Fable model), the TOP lens rung. On Max it is within the separate weekly
-  // ## Fable limit, then usage credits if they are on; on other plans and seat tiers it can bill to usage credits. Because the skill cannot know your plan, at high/nasa
-  // ## (the only rigors that seat fable) a consent box fires BEFORE the fable seats spawn, showing the exact fable
-  // ## count (1 at high, 2 at nasa) + a rough ~est token/credit cost. Options: once (this run) · always (this project —
-  // ## writes "always" here) · no (fall to the highest non-fable tier, opus). Set it directly to skip the box:
-  // ## ask = the box each high/nasa run · always = seat fable silently · never = always fall to opus, never ask.
+  // ## Consent to seat Fable (the fable alias, Claude Code's default Fable model), the TOP lens rung. The session hook decides it from your own files
+  // ## and the folder record; a project file may only set ask or never, and an always here counts for nothing. Answers are asked at high/nasa, with four
+  // ## options: this once · always in this project · always in every project · no. Set it in your own file: ask = asked every time · never = always fall to opus.
   // # Setting type: String (ask, always, never)
   // # Default value: ask
   "fableConsent": "ask",

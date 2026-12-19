@@ -6,7 +6,8 @@
 //     names every key the HOOK clamps (derived from the conductor's SAFER_ENUM, never listed here) with EXACTLY the
 //     enum values the schema declares for it (prose cannot drift from config-schema.mjs), says a project's out-of-set
 //     value falls back to the global value and a global's to the conductor's schema default (derived from SAFER_ENUM), and also names the
-//     consent keys the agent reads unclamped (fableConsent, applyConsent) so their unknown-value rule is stated.
+//     consent key the agent reads unclamped (applyConsent) so its unknown-value rule is stated. fableConsent is NOT here: the session
+//     hook decides it (hooks-safety.md section 9, from the user's own files and the folder record; a project file may only lower it).
 //  2. EVERY OTHER SITE in skills/**/*.md that names one of those keys as something the agent READS must say the
 //     value is the MERGED one (a line that merely names the key reads as the raw project file, which is the
 //     defect). A persist/write site (it names `persist`) and a preset-table row (a line that starts with `|`)
@@ -15,7 +16,7 @@
 // section 9, "a clamp written in prose is a mitigation, not a fix"); the gate only stops a read site from being
 // written without the qualifier, and the clause from drifting off the schema and the hook.
 import { loadSetFiles, LOAD_SET } from './load-set.mjs';
-const AGENT_READ_CONSENT_KEYS = ['fableConsent', 'applyConsent'];
+const AGENT_READ_CONSENT_KEYS = ['applyConsent'];
 
 // Keys the hook clamps: the object keys of `const SAFER_ENUM = { ... }` in the conductor source.
 export function hookClampedKeys(conductorText) {

@@ -53,16 +53,15 @@ test('RED-FIRST: a read site written without the merged qualifier is named by fi
   assert.match(f[0], /skills\/coalboard\/(SKILL\.md|references\/(steps|rails)\.md):\d+ reads `coalboardMode` without saying it is the MERGED/);
 });
 
-test('every agent-read consent key is held to the same rule (fableConsent, applyConsent)', () => {
-  assert.equal(run(mutateLoad('AND the MERGED `fableConsent` is `ask`;', 'AND `fableConsent` is `ask`;')).length, 1);
+test('every agent-read consent key is held to the same rule (applyConsent; fableConsent is the session hook\'s, not the agent\'s)', () => {
   assert.equal(run(mutateLoad('(the MERGED `applyConsent`,', '(`applyConsent`,')).length, 1);
 });
 
-test('the canonical clause must name the two unclamped consent keys it states a rule for', () => {
-  // 35a T-35a-3: the bare-project-value sentence now names fableConsent too, so the mutant removes that sentence with the list, and both keys go.
-  const f = run(mutateLoad("`fableConsent` (`ask`/`always`/`never`, default `ask`) and `applyConsent` (a boolean, default `true`) in particular. `fableConsent` is NOT clamped (a bare project value is the user's own persisted choice; hooks-safety.md §9 names it out of the hook's reach), so you apply the unknown-value rule to it and claim nothing more.", 'the consent keys in particular.'));
-  assert.ok(f.some((m) => /does not name `fableConsent`/.test(m)), f.join('\n'));
+test('the canonical clause must name applyConsent, the agent-read consent key it states a rule for', () => {
+  // 62b2: fableConsent is decided by the session hook, so the clause names it without owing it the agent's rule; applyConsent is still the agent's key.
+  const f = run(mutateLoad('`applyConsent` (a boolean, default `true`) in particular.', 'in particular.'));
   assert.ok(f.some((m) => /does not name `applyConsent`/.test(m)), f.join('\n'));
+  assert.ok(!f.some((m) => /does not name `fableConsent`/.test(m)), f.join('\n'));
 });
 
 test('the clause cannot drift off the schema: a dropped or an invented enum value is a finding', () => {
@@ -191,13 +190,19 @@ const RAILS = 'skills/coalboard/references/rails.md';
 const railsText = () => realFiles().find((f) => f.rel === RAILS).text;
 const sentencesWith = (text, needle) => text.split(/(?<=[.!?])\s+/).filter((s) => s.includes(needle));
 
-test('35a T-35a-3: the bare-project-value sentence names fableConsent alone, never applyConsent', () => {
+test('62b2: the sentence that says the session hook decides fableConsent names it alone, and a project file may only lower it', () => {
   const rails = railsText();
-  const at = rails.indexOf('NOT clamped');
-  assert.notEqual(at, -1, 'rails.md still says which consent keys are NOT clamped');
+  const at = rails.indexOf('is decided by the session hook');
+  assert.notEqual(at, -1, 'rails.md still says the session hook decides fableConsent');
   const subject = rails.slice(rails.lastIndexOf('. ', at) + 2, at);
-  assert.match(subject, /`fableConsent`/, 'fableConsent is the key that keeps a bare project value');
-  assert.doesNotMatch(subject, /applyConsent/, 'applyConsent is not honoured from the project');
+  assert.match(subject, /`fableConsent`/, 'the sentence names fableConsent');
+  assert.doesNotMatch(subject, /applyConsent/, 'applyConsent is not in that sentence');
+  assert.match(rails.slice(at, at + 260), /A project file may only lower it to `ask` or `never`/, 'a project file may only lower it');
+});
+
+test('62b2 mutant guard: the old "a bare project value is the user\'s own persisted choice" sentence is not in the shipped text', () => {
+  const all = realFiles().map((f) => f.text).join('\n');
+  assert.doesNotMatch(all, /a bare project value is the user's own persisted choice/, 'the superseded sentence must not return');
 });
 
 test('35a T-35a-3: a sentence that names applyConsent states it is read from the GLOBAL config only', () => {
