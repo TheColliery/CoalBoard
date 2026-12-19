@@ -21,22 +21,34 @@ const HELD = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY']);
 // rm, now and wait are injectable so the budget and the code split are testable on every platform with no wall time (T-16e-2); the defaults are the real call, the
 // real clock and a real synchronous wait, so the helper behaves as before.
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); // a synchronous wait: teardowns run in finally blocks and t.after alike
-// 29gl containment: the target must sit strictly INSIDE root (default: the OS temp folder) before the first rm. Both sides are realpathed with the .native
-// resolver; a target that does not exist yet is realpathed through its nearest existing ancestor. A refusal throws and deletes nothing.
+// 29gl containment, 61b1 rule: THE PATH THAT IS CHECKED IS THE PATH THAT IS DELETED. The target is judged as the system reads it, never through path.resolve,
+// which collapses link/.. as text while the system follows the link. An absolute target is used as written; a relative one is joined as text to the working
+// folder. fs.realpathSync.native follows a link the target runs through or is, so a link is judged by where it points. Where a folder does not exist the walk
+// steps up to the nearest folder that does and re-appends the missing tail. The walk steps up on ENOENT only: a spelling the system refuses because a part
+// that must be a folder is a file (ENOTDIR, e.g. a file name with a trailing separator) is refused here too, never reduced to that file. A '..' never
+// reaches that tail: assertNoDotDot refuses it first. The real path this returns is the one removeTree deletes. A refusal throws and deletes nothing.
 function resolveForContainment(target) {
+  let probe = path.isAbsolute(target) ? target : process.cwd() + path.sep + target;
   const rest = [];
-  let current = path.resolve(target);
   for (;;) {
-    try { return path.join(fs.realpathSync.native(current), ...rest); } catch (e) {
-      const parent = path.dirname(current);
-      if (e.code !== 'ENOENT' || parent === current) throw e;
-      rest.unshift(path.basename(current));
-      current = parent;
+    try { const real = fs.realpathSync.native(probe); return rest.length ? path.join(real, ...rest) : real; } catch (e) {
+      const parent = path.dirname(probe);
+      if (e.code !== 'ENOENT' || parent === probe) throw e;
+      rest.unshift(path.basename(probe));
+      probe = parent;
     }
   }
 }
+// 61b1: a '..' segment is refused before any path is judged. Measured on this Windows box (2026-12-20): realpath.native of R\missing\..\kept returns R\kept,
+// so the spelling would be judged one way there and another way where the system follows a link. A caller names the folder itself; path.join, which every
+// caller uses, has already removed a '..' it could collapse.
+function assertNoDotDot(dir) {
+  if (dir.split(/[\\/]/).includes('..')) throw new Error(`removeTree refused: target "${dir}" has a ".." segment; name the folder itself; nothing was deleted`);
+}
+// Returns the real path it checked; removeTree deletes that path and no other spelling of it.
 function assertInsideRoot(dir, root) {
   if (typeof dir !== 'string' || dir === '') throw new Error(`removeTree refused: target "${dir}" is not a non-empty path (root "${root}"); nothing was deleted`);
+  assertNoDotDot(dir);
   let rootReal;
   let targetReal;
   try { rootReal = fs.realpathSync.native(root); } catch (e) { throw new Error(`removeTree refused: root "${root}" cannot be resolved (target "${dir}"); nothing was deleted`, { cause: e }); }
@@ -45,13 +57,14 @@ function assertInsideRoot(dir, root) {
   if (rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
     throw new Error(`removeTree refused: target "${dir}" resolves to "${targetReal}", which is not strictly inside root "${root}"; nothing was deleted`);
   }
+  return targetReal;
 }
 
 export function removeTree(dir, { budgetMs = TEARDOWN_BUDGET_MS, pollMs = TEARDOWN_POLL_MS, rm = fs.rmSync, now = Date.now, wait = sleepSync, root = os.tmpdir() } = {}) {
-  assertInsideRoot(dir, root);
+  const target = assertInsideRoot(dir, root);
   const until = now() + budgetMs;
   for (;;) {
-    try { rm(dir, { recursive: true, force: true }); return; } catch (e) {
+    try { rm(target, { recursive: true, force: true }); return; } catch (e) {
       if (!(e && HELD.has(e.code)) || now() >= until) throw e; // another code is a real error at once; a hold past the budget is a real leak
       wait(pollMs);
     }

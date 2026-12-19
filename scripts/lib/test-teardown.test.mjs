@@ -110,3 +110,112 @@ test('removeTree removes a folder inside its root', (t) => {
   removeTree(inner, { root: rootA });
   assert.equal(fs.existsSync(inner), false, 'the folder inside the root is removed as before');
 });
+
+// 61b1: the checked path is the deleted path. A link the target runs through, or a '..' after a folder that does not exist, must not let the
+// text of the target and the folder rm reaches differ. Each leg makes its own folders under os.tmpdir() and removes them in t.after with fs.rmSync
+// (never removeTree). A link is a directory symlink where the account can make one, else a junction; where neither can be made the leg skips visibly.
+function sandbox(t, tag) {
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), tag))); // .native: the 8.3 short name expanded, as the code under test sees it
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  return base;
+}
+function makeLink(target, linkPath) {
+  for (const type of ['dir', 'junction']) {
+    try { fs.symlinkSync(target, linkPath, type); return true; } catch { /* the next form */ }
+  }
+  return false;
+}
+
+test('61b1: a target that runs through a link then .. is refused, and the folder the link leads to outside the root survives', (t) => {
+  const base = sandbox(t, 'cb-teardown-dd-');
+  const R = path.join(base, 'R');
+  const O = path.join(base, 'O');
+  fs.mkdirSync(path.join(R, 'inner'), { recursive: true });
+  fs.mkdirSync(path.join(O, 'deep'), { recursive: true });
+  fs.mkdirSync(path.join(O, 'outside'));
+  const keep = path.join(O, 'outside', 'file');
+  fs.writeFileSync(keep, 'x');
+  if (!makeLink(path.join(O, 'deep'), path.join(R, 'link'))) { t.skip('neither a directory symlink nor a junction can be made on this account'); return; }
+  const target = R + path.sep + 'link' + path.sep + '..' + path.sep + 'outside';
+  assert.throws(() => removeTree(target, { root: R }), (e) => e instanceof Error);
+  assert.equal(fs.existsSync(keep), true, 'the folder the link leads outside the root to survives');
+});
+
+test('61b1: a target through a link then .. to a folder that does not exist yet is refused, and the folder outside the root survives', (t) => {
+  const base = sandbox(t, 'cb-teardown-ddnew-');
+  const R = path.join(base, 'R');
+  const O = path.join(base, 'O');
+  fs.mkdirSync(R);
+  fs.mkdirSync(path.join(O, 'deep'), { recursive: true });
+  fs.mkdirSync(path.join(O, 'outside'));
+  const keep = path.join(O, 'outside', 'file');
+  fs.writeFileSync(keep, 'x');
+  if (!makeLink(path.join(O, 'deep'), path.join(R, 'link'))) { t.skip('neither a directory symlink nor a junction can be made on this account'); return; }
+  const target = R + path.sep + 'link' + path.sep + '..' + path.sep + 'fresh';
+  assert.throws(() => removeTree(target, { root: R }), (e) => e instanceof Error);
+  assert.equal(fs.existsSync(keep), true, 'the sibling outside the root survives');
+});
+
+test('61b1: a .. after a folder that does not exist is refused, and the folder it names survives', (t) => {
+  const base = sandbox(t, 'cb-teardown-missdd-');
+  const R = path.join(base, 'R');
+  fs.mkdirSync(path.join(R, 'kept'), { recursive: true });
+  const keep = path.join(R, 'kept', 'file');
+  fs.writeFileSync(keep, 'x');
+  const target = R + path.sep + 'missing' + path.sep + '..' + path.sep + 'kept';
+  assert.throws(() => removeTree(target, { root: R }), (e) => e instanceof Error);
+  assert.equal(fs.existsSync(keep), true, 'the folder the .. names survives');
+});
+
+// 61b1: a file spelled as a folder (the file's name with a trailing separator). The branch is decided by a probe of the system, never by platform: where
+// realpathSync.native refuses the spelling (ENOTDIR), the teardown must refuse it too and rm must never run; where the system reads it as the file, rm must
+// get the file's real path, exactly what the system reads. On Windows the probe takes the second branch; the first is the POSIX legs' branch.
+test('61b1: a file spelled with a trailing separator is refused where the system refuses that spelling, and is the file where the system reads it as the file', (t) => {
+  const R = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'cb-teardown-fileslash-')));
+  t.after(() => fs.rmSync(R, { recursive: true, force: true }));
+  const file = path.join(R, 'file');
+  fs.writeFileSync(file, 'x');
+  const target = file + path.sep;
+  let systemRefuses = false;
+  try { fs.realpathSync.native(target); } catch { systemRefuses = true; }
+  const calls = [];
+  const rm = (p) => { calls.push(p); };
+  if (systemRefuses) {
+    assert.throws(() => removeTree(target, { root: R, rm }), (e) => e instanceof Error);
+    assert.deepEqual(calls, [], 'rm is never called for a spelling the system refuses');
+    assert.equal(fs.existsSync(file), true, 'the file survives');
+  } else {
+    removeTree(target, { root: R, rm });
+    assert.deepEqual(calls, [fs.realpathSync.native(file)], 'rm gets the real path of the file, which is what the system reads');
+  }
+});
+
+test('61b1: a link inside the root that points outside it is refused, and the folder it points to survives', (t) => {
+  const base = sandbox(t, 'cb-teardown-alink-');
+  const R = path.join(base, 'R');
+  const O = path.join(base, 'O');
+  fs.mkdirSync(R);
+  fs.mkdirSync(path.join(O, 'outside'), { recursive: true });
+  const keep = path.join(O, 'outside', 'file');
+  fs.writeFileSync(keep, 'x');
+  if (!makeLink(path.join(O, 'outside'), path.join(R, 'alink'))) { t.skip('neither a directory symlink nor a junction can be made on this account'); return; }
+  assert.throws(() => removeTree(path.join(R, 'alink'), { root: R }), (e) => e instanceof Error);
+  assert.equal(fs.existsSync(keep), true, 'the folder the link points to survives');
+});
+
+test('61b1: rm is handed the real path that was checked, not the spelling of a link inside the root', (t) => {
+  const base = sandbox(t, 'cb-teardown-real-');
+  const R = path.join(base, 'R');
+  fs.mkdirSync(path.join(R, 'inner'), { recursive: true });
+  if (!makeLink(path.join(R, 'inner'), path.join(R, 'alink'))) { t.skip('neither a directory symlink nor a junction can be made on this account'); return; }
+  const calls = [];
+  removeTree(path.join(R, 'alink'), { root: R, rm: (p) => calls.push(p) });
+  assert.deepEqual(calls, [fs.realpathSync.native(path.join(R, 'inner'))]);
+});
+
+test('61b1: an empty target is refused even where the working folder sits inside the root', () => {
+  let calls = 0;
+  const rm = () => { calls += 1; };
+  assert.throws(() => removeTree('', { root: path.dirname(process.cwd()), rm }), (e) => e instanceof Error);
+  assert.equal(calls, 0);
+});
