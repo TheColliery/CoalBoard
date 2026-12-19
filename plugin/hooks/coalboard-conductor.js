@@ -84,14 +84,16 @@ function fableSentenceRaw(kind, globalCfg, projectCfg) {
   const entry = `${JSON.stringify(folder)}: {"ino": ${fableIno(folder) === null ? 'null' : JSON.stringify(fableIno(folder))}, "at": "${today}"}`;
   const store = JSON.stringify(fableStorePath());
   const globalFile = JSON.stringify(path.join(os.homedir(), '.claude', '.coalboard.json'));
-  const ASK_NOTE = decision.why === 'your own file says ask' ? ' Note: your own file says ask, so you are asked every time; answer (2) takes effect only once that ask is gone.' : '';
+  // 62b2 LOW-2: an ask that a PROJECT file sets cannot be lifted by answers (2) or (3) here, so the line says so.
+  const ASK_NOTE = decision.why === 'your own file says ask' ? ' Note: your own file says ask, so you are asked every time; answer (2) takes effect only once that ask is gone.'
+    : decision.why === 'this project file says ask' ? ' Note: this project file says ask, so you are asked every time here; answers (2) and (3) take effect only once that ask is gone.' : '';
   if (decision.answer === 'always') {
-    return kind === 'prompt' ? '[CoalBoard] fable: ALWAYS (decided now from your own files)' : `fable (the top lens rung, real money): ALWAYS (${decision.why}): a fable seat starts without a question.`;
+    return kind === 'prompt' ? `[CoalBoard] fable: ALWAYS (decided now: ${decision.why})` : `fable (the top lens rung, real money): ALWAYS (${decision.why}): a fable seat starts without a question.`;
   }
   if (decision.answer === 'never') {
-    return kind === 'prompt' ? '[CoalBoard] fable: NEVER (decided now from your own files)' : `fable (the top lens rung, real money): NEVER (${decision.why}): no fable seat; it falls to the highest non-fable tier.`;
+    return kind === 'prompt' ? `[CoalBoard] fable: NEVER (decided now: ${decision.why})` : `fable (the top lens rung, real money): NEVER (${decision.why}): no fable seat; it falls to the highest non-fable tier.`;
   }
-  if (kind === 'prompt') return `[CoalBoard] fable: ASK (decided now from your own files). ${fableOptions(store, entry, globalFile)}${ASK_NOTE}`;
+  if (kind === 'prompt') return `[CoalBoard] fable: ASK (decided now: ${decision.why}). ${fableOptions(store, entry, globalFile)}${ASK_NOTE}`;
   return `fable (the top lens rung, real money): ASK before any fable seat, one question with four options: (1) this once, nothing stored (recommended); (2) always in this project, meaning this folder ${JSON.stringify(folder)}; (3) always in every project, including repositories you clone later (real money each time); (4) no. ${fableOptions(store, entry, globalFile)}${ASK_NOTE}`;
 }
 

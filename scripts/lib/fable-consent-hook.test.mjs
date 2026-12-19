@@ -35,14 +35,61 @@ function parseAsk(line) {
   const entry = line.match(/write it whole as \{"schema": 1, "folders": \{(.*?)\}\}; if it exists/)[1];
   return { store, entry };
 }
+// The project and the user config files the hook reads (the project's own agent dir first; the user's file under the home folder).
+function writeProject(sb, cfg) {
+  const file = path.join(sb.proj, '.claude', 'coal', 'coalboard.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(cfg));
+}
+function writeUser(sb, cfg) {
+  const file = path.join(sb.home, '.claude', '.coalboard.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(cfg));
+}
 
 test('no store and no user file: the prompt line is ASK with the folder and the store path, and the session line says ASK', (t) => {
   const sb = sandbox(t);
   const p = run(prompt('hello'), sb);
   assert.equal(p.status, 0);
-  assert.match(p.out, /^\[CoalBoard\] fable: ASK \(decided now from your own files\)\. On \(2\), if ".*" does not exist yet/);
+  assert.match(p.out, /^\[CoalBoard\] fable: ASK \(decided now: no answer of yours is on record\)\. On \(2\), if ".*" does not exist yet/);
   const s = run({ hook_event_name: 'SessionStart' }, sb);
   assert.match(s.out, /fable \(the top lens rung, real money\): ASK before any fable seat/);
+});
+
+// 62b2 LOW-1/LOW-2: the prompt line names the decision's own words, and an answer that cannot take effect in this project says so.
+const PROJECT_ASK_NOTE = ' Note: this project file says ask, so you are asked every time here; answers (2) and (3) take effect only once that ask is gone.';
+test('62b2 cell 1: a project ask with no user key: the prompt line says this project file decided, and carries the project-ask note', (t) => {
+  const sb = sandbox(t);
+  writeProject(sb, { fableConsent: 'ask' });
+  const p = run(prompt('hello'), sb);
+  assert.match(p.out, /^\[CoalBoard\] fable: ASK \(decided now: this project file says ask\)\. On \(2\), if ".*" does not exist yet/);
+  assert.ok(p.out.includes(PROJECT_ASK_NOTE), 'the project-ask note is on the line');
+});
+
+test('62b2 cell 2: a project ask, the user\'s own always, and a store record for the folder: still ASK, with the project-ask note', (t) => {
+  const sb = sandbox(t);
+  writeProject(sb, { fableConsent: 'ask' });
+  writeUser(sb, { fableConsent: 'always' });
+  const { store, entry } = parseAsk(run(prompt('hello'), sb).out);
+  fs.mkdirSync(path.dirname(store), { recursive: true });
+  fs.writeFileSync(store, '{"schema": 1, "folders": {' + entry + '}}');
+  const p = run(prompt('hello again'), sb);
+  assert.match(p.out, /^\[CoalBoard\] fable: ASK \(decided now: this project file says ask\)/);
+  assert.ok(p.out.includes(PROJECT_ASK_NOTE), 'the note says the answer cannot take effect here');
+});
+
+test('62b2 cell 3: a project never: the prompt line says this project file decided', (t) => {
+  const sb = sandbox(t);
+  writeProject(sb, { fableConsent: 'never' });
+  const p = run(prompt('hello'), sb);
+  assert.match(p.out, /^\[CoalBoard\] fable: NEVER \(decided now: this project file says never\)/);
+});
+
+test('62b2 cell 4: a user-file always keeps its own why on the prompt line', (t) => {
+  const sb = sandbox(t);
+  writeUser(sb, { fableConsent: 'always' });
+  const p = run(prompt('hello'), sb);
+  assert.match(p.out, /^\[CoalBoard\] fable: ALWAYS \(decided now: your own file says always\)/);
 });
 
 test('answer (2) written exactly as the ASK line says is read back by the next prompt as ALWAYS for this folder (cell C)', (t) => {

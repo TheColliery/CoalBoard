@@ -67,7 +67,7 @@ test('UserPromptSubmit benign -> the fable line alone, one line (62b1: the line 
   try {
     const r = run({ hook_event_name: 'UserPromptSubmit', prompt: 'list the readme files' }, tmp, tmp);
     assert.equal(r.status, 0);
-    assert.match(r.stdout, /^\[CoalBoard\] fable: (ASK|ALWAYS|NEVER) \(decided now from your own files\)/);
+    assert.match(r.stdout, /^\[CoalBoard\] fable: (ASK|ALWAYS|NEVER) \(decided now: [^)]+\)/);
     assert.equal(r.stdout.includes('\n'), false, 'the fable line is the only output');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
