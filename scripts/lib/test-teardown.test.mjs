@@ -167,6 +167,29 @@ test('61b1: a .. after a folder that does not exist is refused, and the folder i
   assert.equal(fs.existsSync(keep), true, 'the folder the .. names survives');
 });
 
+// 61b1: a file spelled as a folder (the file's name with a trailing separator). The branch is decided by a probe of the system, never by platform: where
+// realpathSync.native refuses the spelling (ENOTDIR), the teardown must refuse it too and rm must never run; where the system reads it as the file, rm must
+// get the file's real path, exactly what the system reads. On Windows the probe takes the second branch; the first is the POSIX legs' branch.
+test('61b1: a file spelled with a trailing separator is refused where the system refuses that spelling, and is the file where the system reads it as the file', (t) => {
+  const R = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'cb-teardown-fileslash-')));
+  t.after(() => fs.rmSync(R, { recursive: true, force: true }));
+  const file = path.join(R, 'file');
+  fs.writeFileSync(file, 'x');
+  const target = file + path.sep;
+  let systemRefuses = false;
+  try { fs.realpathSync.native(target); } catch { systemRefuses = true; }
+  const calls = [];
+  const rm = (p) => { calls.push(p); };
+  if (systemRefuses) {
+    assert.throws(() => removeTree(target, { root: R, rm }), (e) => e instanceof Error);
+    assert.deepEqual(calls, [], 'rm is never called for a spelling the system refuses');
+    assert.equal(fs.existsSync(file), true, 'the file survives');
+  } else {
+    removeTree(target, { root: R, rm });
+    assert.deepEqual(calls, [fs.realpathSync.native(file)], 'rm gets the real path of the file, which is what the system reads');
+  }
+});
+
 test('61b1: a link inside the root that points outside it is refused, and the folder it points to survives', (t) => {
   const base = sandbox(t, 'cb-teardown-alink-');
   const R = path.join(base, 'R');

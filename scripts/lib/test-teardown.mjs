@@ -24,15 +24,16 @@ const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),
 // 29gl containment, 61b1 rule: THE PATH THAT IS CHECKED IS THE PATH THAT IS DELETED. The target is judged as the system reads it, never through path.resolve,
 // which collapses link/.. as text while the system follows the link. An absolute target is used as written; a relative one is joined as text to the working
 // folder. fs.realpathSync.native follows a link the target runs through or is, so a link is judged by where it points. Where a folder does not exist the walk
-// steps up to the nearest folder that does and re-appends the missing tail. A '..' never reaches that tail: assertNoDotDot refuses it first. The real path this
-// returns is the one removeTree deletes. A refusal throws and deletes nothing.
+// steps up to the nearest folder that does and re-appends the missing tail. The walk steps up on ENOENT only: a spelling the system refuses because a part
+// that must be a folder is a file (ENOTDIR, e.g. a file name with a trailing separator) is refused here too, never reduced to that file. A '..' never
+// reaches that tail: assertNoDotDot refuses it first. The real path this returns is the one removeTree deletes. A refusal throws and deletes nothing.
 function resolveForContainment(target) {
   let probe = path.isAbsolute(target) ? target : process.cwd() + path.sep + target;
   const rest = [];
   for (;;) {
     try { const real = fs.realpathSync.native(probe); return rest.length ? path.join(real, ...rest) : real; } catch (e) {
       const parent = path.dirname(probe);
-      if ((e.code !== 'ENOENT' && e.code !== 'ENOTDIR') || parent === probe) throw e;
+      if (e.code !== 'ENOENT' || parent === probe) throw e;
       rest.unshift(path.basename(probe));
       probe = parent;
     }
