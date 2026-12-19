@@ -58,6 +58,7 @@ const TESTS = [
   'scripts/front-door-links.test.mjs',
   'scripts/configure.test.mjs',
   'scripts/configure-fable.test.mjs',
+  'scripts/lib/project-widening.test.mjs',
   'scripts/lib/configure-migrate.test.mjs',
   'scripts/lib/configure-reader.test.mjs',
   'scripts/lib/configure-toctou.test.mjs',
