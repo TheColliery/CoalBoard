@@ -428,6 +428,11 @@ function main() {
       console.error(`Error: ${parsed.error}`);
       process.exit(1);
     }
+    // 62b1: `always` is the user's own answer. A project file may only set ask or never, because a clone could write `always` into it.
+    if (!isGlobal && spec.key === 'fableConsent' && parsed.value === 'always') {
+      console.error(`refused: a project file may only set fableConsent to ask or never; "always in this folder" is answer (2) of the board's question, and "always in every project" is: node scripts/configure.mjs --global --fableConsent always (your own file).`);
+      process.exit(1);
+    }
     cfg[spec.key] = parsed.value;
   }
 
