@@ -1,0 +1,60 @@
+// Zero-dep tests for scripts/lib/fable-consent.mjs (62b1): the seven decision rows, the folder record's path and inode checks, and the block markers.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { decideFable, folderRecordHolds, fableValue, sharedBlock } from './fable-consent.mjs';
+
+const FOLDER = '/work/project';
+const rec = (ino = '7') => ({ schema: 1, folders: { [FOLDER]: { ino, at: '2026-12-20' } } });
+
+test('row 1: the user file says never, and it wins over everything else', () => {
+  assert.deepEqual(decideFable({ fableConsent: 'never' }, { fableConsent: 'always' }, FOLDER, '7', rec()), { answer: 'never', why: 'your own file says never' });
+});
+test('row 2: a project file that says never is never', () => {
+  assert.deepEqual(decideFable({ fableConsent: 'always' }, { fableConsent: 'never' }, FOLDER, '7', rec()), { answer: 'never', why: 'this project file says never' });
+});
+test('row 3: a project file that says ask is ask, even with a folder record on file', () => {
+  assert.deepEqual(decideFable({}, { fableConsent: 'ask' }, FOLDER, '7', rec()), { answer: 'ask', why: 'this project file says ask' });
+});
+test('row 4: the user file says ask is ask, even with a folder record on file', () => {
+  assert.deepEqual(decideFable({ fableConsent: 'ask' }, {}, FOLDER, '7', rec()), { answer: 'ask', why: 'your own file says ask' });
+});
+test('row 5: the user file says always is always', () => {
+  assert.deepEqual(decideFable({ fableConsent: 'always' }, {}, FOLDER, '7', null), { answer: 'always', why: 'your own file says always' });
+});
+test('row 6: a folder record that holds is always', () => {
+  assert.deepEqual(decideFable({}, {}, FOLDER, '7', rec()), { answer: 'always', why: 'your answer for this folder' });
+});
+test('row 7: nothing on record is ask', () => {
+  assert.deepEqual(decideFable({}, {}, FOLDER, '7', null), { answer: 'ask', why: 'no answer of yours is on record' });
+});
+test('a project file that says always adds nothing: with no record it is ask', () => {
+  assert.deepEqual(decideFable({}, { fableConsent: 'always' }, FOLDER, '7', null), { answer: 'ask', why: 'no answer of yours is on record' });
+});
+test('the enum is case-insensitive and anything else reads as absent', () => {
+  assert.equal(fableValue('NEVER'), 'never');
+  assert.equal(fableValue('Always'), 'always');
+  assert.equal(fableValue('yes'), undefined);
+  assert.equal(fableValue(true), undefined, 'a boolean is not this room\'s key');
+  assert.equal(fableValue(undefined), undefined);
+});
+test('an inode mismatch between the record and the folder is not a holding record', () => {
+  assert.equal(folderRecordHolds(rec('7'), FOLDER, '8'), false);
+  assert.equal(decideFable({}, {}, FOLDER, '8', rec('7')).answer, 'ask');
+});
+test('a record with no inode holds for any folder inode, and a folder with no inode holds for any record', () => {
+  assert.equal(folderRecordHolds(rec(null), FOLDER, '9'), true);
+  assert.equal(folderRecordHolds(rec('7'), FOLDER, null), true);
+});
+test('a store without schema 1 holds nothing', () => {
+  assert.equal(folderRecordHolds({ schema: 2, folders: { [FOLDER]: { ino: null } } }, FOLDER, null), false);
+  assert.equal(folderRecordHolds({ folders: { [FOLDER]: { ino: null } } }, FOLDER, null), false);
+  assert.equal(folderRecordHolds(null, FOLDER, null), false);
+});
+test('a record for another folder holds nothing', () => {
+  assert.equal(folderRecordHolds(rec(), '/work/other', '7'), false);
+});
+test('the shared block is found between its markers, and a missing marker reads as no block', () => {
+  const text = 'x\n// <fable-consent-shared: decideFable>\nBODY\n// </fable-consent-shared: decideFable>\ny\n';
+  assert.equal(sharedBlock(text), '// <fable-consent-shared: decideFable>\nBODY\n// </fable-consent-shared: decideFable>');
+  assert.equal(sharedBlock('no markers here'), null);
+});
