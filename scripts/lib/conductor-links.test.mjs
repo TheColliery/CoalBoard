@@ -179,7 +179,9 @@ test('UserPromptSubmit: an outside config seeding a keyword does not fire the si
   const r = run('UserPromptSubmit', s.proj, s.home, { prompt: 'please frobnicate the thing' });
   assert.equal(r.status, 0);
   assert.equal(r.stderr, '');
-  assert.equal(r.stdout, '', 'the outside keyword seed must not be read');
+  // 62b1: the fable line prints at every prompt, so the silence is now the keyword signal's absence, not an empty stdout.
+  assert.match(r.stdout, /^\[CoalBoard\] fable: /, 'only the fable line prints');
+  assert.equal(r.stdout.includes('\n'), false, 'the outside keyword seed must not be read: no second line');
 });
 
 test('a refused winner keeps the walk\'s selection: the ancestor level is not consulted', { skip: SKIP_DIR }, (t) => {

@@ -47,6 +47,7 @@ const TESTS = [
   'scripts/lib/test-suite.test.mjs',
   'scripts/lib/test-teardown.test.mjs',
   'scripts/lib/fable-consent.test.mjs',
+  'scripts/lib/fable-consent-hook.test.mjs',
   'scripts/lib/repo-fs.test.mjs',
   'scripts/lib/agy-probe.test.mjs',
   'scripts/agy-validate.test.mjs',

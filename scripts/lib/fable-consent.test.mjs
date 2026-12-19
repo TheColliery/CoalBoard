@@ -1,6 +1,7 @@
 // Zero-dep tests for scripts/lib/fable-consent.mjs (62b1): the seven decision rows, the folder record's path and inode checks, and the block markers.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { decideFable, folderRecordHolds, fableValue, sharedBlock } from './fable-consent.mjs';
 
 const FOLDER = '/work/project';
@@ -52,6 +53,13 @@ test('a store without schema 1 holds nothing', () => {
 });
 test('a record for another folder holds nothing', () => {
   assert.equal(folderRecordHolds(rec(), '/work/other', '7'), false);
+});
+// 62b1: the conductor carries the lib's block verbatim (the hook cannot import the lib). verify.mjs runs the same comparison on the files.
+test('the conductor carries the lib block verbatim', () => {
+  const lib = readFileSync(new URL('./fable-consent.mjs', import.meta.url), 'utf8');
+  const hook = readFileSync(new URL('../../hooks/coalboard-conductor.js', import.meta.url), 'utf8');
+  assert.notEqual(sharedBlock(lib), null, 'the lib has its block');
+  assert.equal(sharedBlock(hook), sharedBlock(lib));
 });
 test('the shared block is found between its markers, and a missing marker reads as no block', () => {
   const text = 'x\n// <fable-consent-shared: decideFable>\nBODY\n// </fable-consent-shared: decideFable>\ny\n';

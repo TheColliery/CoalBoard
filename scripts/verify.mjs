@@ -110,6 +110,22 @@ await section('plugin/ dist has no orphan (every dist file has an in-sync source
   });
 });
 
+// 62b1: the conductor carries the fable consent's shared block verbatim (the hook cannot import the lib). Line endings are evened out before the compare.
+await section('fable consent: the conductor carries the lib block verbatim', async () => {
+  const fc = await lib('fable-consent.mjs');
+  check('fable consent: the conductor carries the lib block verbatim', () => {
+    const libText = fc.readBlockFile(path.join(root, 'scripts', 'lib', 'fable-consent.mjs'));
+    const hookText = fc.readBlockFile(path.join(root, 'hooks', 'coalboard-conductor.js'));
+    if (libText === null) return 'scripts/lib/fable-consent.mjs is missing';
+    if (hookText === null) return 'hooks/coalboard-conductor.js is missing';
+    const a = fc.sharedBlock(libText);
+    const b = fc.sharedBlock(hookText);
+    if (a === null) return 'scripts/lib/fable-consent.mjs has no shared block';
+    if (b === null) return 'hooks/coalboard-conductor.js has no shared block';
+    return a.replace(/\r\n/g, '\n') === b.replace(/\r\n/g, '\n') ? null : 'hooks/coalboard-conductor.js shared block differs from scripts/lib/fable-consent.mjs: copy the block verbatim';
+  });
+});
+
 // 29bo (CWK3-001): the plugin README is a dist copy of plugin-src/README.md, present, equal in content and at the directory word floor.
 await section('plugin/README.md is in sync with plugin-src and meets the directory minimum', async () => {
   const dd = await lib('dist-docs.mjs');

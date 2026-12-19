@@ -68,4 +68,19 @@ function notReadLine(cwd, home, projectDir, hasConfig, canonicalRel) {
   return `NOT READ: ${oneLine(old)} ${homeWord}, so a config file there is read only by a session that starts in it; the project folder is now ${topName}. If ${oneLine(old)} is your project, start the session in it. Otherwise put the config at ${oneLine(path.join(top, canonicalRel))}.`;
 }
 
-module.exports = { configLevels, notReadLine, oneLine, isBelow, MAX_LEVELS };
+// 62b1: the folder the fable consent is keyed on. It takes the same two inputs as the project-config walk: the physical projectDir when it is set
+// and holds the working folder, else the physical working folder. The payload's cwd is never an input. null when the working folder cannot be resolved.
+// (The walk itself is unchanged: configLevels keeps its results, and the 2,628-layout differential stays green.)
+function sessionFolder(cwd, projectDir) {
+  let here;
+  try { here = fs.realpathSync.native(cwd); } catch { return null; }
+  if (typeof projectDir === 'string' && projectDir !== '') {
+    try {
+      const named = fs.realpathSync.native(projectDir);
+      if (isBelow(here, named)) return named;
+    } catch { /* a projectDir that does not resolve is not used */ }
+  }
+  return here;
+}
+
+module.exports = { configLevels, notReadLine, oneLine, isBelow, MAX_LEVELS, sessionFolder };

@@ -12,7 +12,8 @@
 // scripts/verify.mjs fails when the two copies differ. Everything that touches the disk (the store, the folder, its inode) lives in each caller.
 import fs from 'node:fs';
 
-// <fable-consent-shared: decideFable> -- the conductor inlines this block verbatim; edit it here, then mirror it there
+// <fable-consent-shared: decideFable>
+// (the conductor inlines this block verbatim: edit it here, then mirror it there)
 function fableValue(v) {
   const s = typeof v === 'string' ? v.toLowerCase() : '';
   return s === 'ask' || s === 'always' || s === 'never' ? s : undefined; // anything else reads as absent
@@ -44,8 +45,10 @@ export { fableValue, folderRecordHolds, decideFable };
 
 // The text between the markers, markers included, or null when a marker is missing. verify.mjs compares the lib's block with the hook's.
 export function sharedBlock(text) {
-  const open = '// <fable-consent-shared: decideFable>';
-  const close = '// </fable-consent-shared: decideFable>';
+  // The markers are built from parts so that this function's own source never holds a whole marker line, which would count as a block.
+  const tag = 'fable-consent-shared: decideFable';
+  const open = '// <' + tag + '>';
+  const close = '// </' + tag + '>';
   const a = text.indexOf(open);
   const b = text.indexOf(close);
   if (a < 0 || b < 0 || text.indexOf(open, a + 1) >= 0 || b < a) return null;
