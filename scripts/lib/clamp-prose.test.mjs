@@ -138,6 +138,10 @@ export const foreignLineResidualProblems = (files) => {
     // 62b9 fold (F-r9-2, F-r9-4): another plugin's own-prefix line is named, and the box's folder residual is W-22.
     if (!text.includes("under its own prefix is set aside by the agent's reading, never by code")) out.push(`${label}: no residual sentence for another plugin's line under its own prefix`);
     if (!text.includes('W-22')) out.push(`${label}: the folder residual does not name W-22`);
+    // 62b9 second fold: the offer keys on the latest session text, the line for a folder outside the start folder is a named limit (W-23), and the old "outside the start folder" wording is gone.
+    if (!text.includes('the folder the latest session-start fable text names, the question does not offer')) out.push(`${label}: the offer is not keyed on the latest session-start fable text`);
+    if (!text.includes('W-23')) out.push(`${label}: the working-folder residual does not name W-23`);
+    if (text.includes('outside the folder the session started in')) out.push(`${label}: still keys the offer on the folder the session started in`);
     if (text.includes(FOREIGN_LINE_DROP)) out.push(`${label}: still claims another plugin's line is ignored by the agent's reading`);
   }
   return out;
