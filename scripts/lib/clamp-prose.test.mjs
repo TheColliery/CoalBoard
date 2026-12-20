@@ -19,24 +19,46 @@ const realFiles = () => [
 const schemaEnums = Object.fromEntries(CONFIG_SCHEMA.filter((s) => s.type === 'enum').map((s) => [s.key, s.values]));
 const conductor = read(path.join(root, 'hooks', 'coalboard-conductor.js'));
 const run = (files = realFiles(), clampedKeys = hookClampedKeys(conductor), clampedDefaults = hookClampedDefaults(conductor), clampedOrders = hookClampedOrders(conductor)) => checkClampProse({ files, schemaEnums, clampedKeys, clampedDefaults, clampedOrders });
-// 62b4 CR-9: with no decided fable line in view, the ask offers only (1) this once and (4) no, and says why. It must never offer answer (2) or (3)
-// there (a stored "always" is not read at the next prompt without the hook). The four answers, in order, stay where the hook's line is in view.
-const NO_DECIDED_SENTENCE = /With no decided line in view[^.]*\./;
+// 62b4 CR-9: in the no-decided-line case (a prompt with no fable line of its own), the ask offers only (1) this once and (4) no, and says why. It must never offer answer (2) or (3)
+// there (a stored "always" is not read at a later prompt without the hook). The four answers, in order, stay where the hook's line is in view.
+// 62b6 (CR-r5-5): the wording moved from "With no decided line in view" to "the no-decided-line case"; this cell follows it (the sentence is the same rule).
+const NO_DECIDED_SENTENCE = /no-decided-line case[^.]*\./;
 const FOUR_ANSWERS_IN_VIEW = /ASK → ONE question with four options, in this order: \(1\) this once, nothing stored \(recommended\); \(2\) always in this project, meaning this folder; \(3\) always in every project, including repositories you clone later \(real money each time\); \(4\) no\./;
 export const noDecidedProblems = (skill, steps) => {
   const out = [];
   for (const [label, text] of [['SKILL.md GATE 2', skill], ['steps.md Step 1', steps]]) {
     const m = text.match(NO_DECIDED_SENTENCE);
-    if (!m) { out.push(`${label}: no "With no decided line in view" sentence`); continue; }
+    if (!m) { out.push(`${label}: no no-decided-line sentence`); continue; }
     if (!/\(1\) this once/.test(m[0]) || !/\(4\) no/.test(m[0])) out.push(`${label}: the sentence does not offer (1) this once and (4) no`);
     if (/\(2\)|\(3\)|always in (this project|every project)/.test(m[0])) out.push(`${label}: the sentence offers answer (2) or (3)`);
   }
   if (!FOUR_ANSWERS_IN_VIEW.test(steps)) out.push('steps.md: the hook-line case no longer lists the four answers, in order');
-  if (!steps.includes("Where the hook's line is in view, the four answers stand as written.")) out.push("steps.md: the sentence that keeps the four answers where the hook's line is in view is missing");
+  if (!steps.includes('Where the line printed at this prompt is in view, the four answers stand as written.')) out.push("steps.md: the sentence that keeps the four answers where the hook's line is in view is missing");
   return out;
 };
 test('62b4 CR-9: with no decided fable line the ask offers only (1) this once and (4) no, in steps.md and SKILL.md GATE 2; the four answers stand where the hook line is in view', () => {
   assert.deepEqual(noDecidedProblems(read(path.join(skillDir, 'SKILL.md')), read(path.join(skillDir, 'references', 'steps.md'))), []);
+});
+
+// 62b6 CR-r5-5: the fable decision is the `fable:` line printed at THIS prompt. A line binds the prompt it is printed at, never a later one, and the word "newest" binds
+// nothing (it reads as a standing line, which is the stale-consent defect). Each of the three decision sites must carry the tie and the no-line case.
+const AT_THIS_PROMPT = /printed at this prompt/i;
+const NO_LINE_CASE = /no-decided-line case/;
+export const thisPromptProblems = (files) => {
+  const out = [];
+  for (const [label, text] of files) {
+    if (/newest/i.test(text)) out.push(`${label}: still binds "the newest" fable line`);
+    if (!AT_THIS_PROMPT.test(text)) out.push(`${label}: no sentence ties the fable decision to the line printed at this prompt`);
+    if (!NO_LINE_CASE.test(text)) out.push(`${label}: no sentence names a prompt with no line of its own as the no-decided-line case`);
+  }
+  return out;
+};
+test('62b6 CR-r5-5: GATE 2, steps.md Step 1 and rails.md tie the fable decision to the line printed at this prompt, and never bind the newest line', () => {
+  assert.deepEqual(thisPromptProblems([
+    ['SKILL.md GATE 2', read(path.join(skillDir, 'SKILL.md'))],
+    ['steps.md Step 1', read(path.join(skillDir, 'references', 'steps.md'))],
+    ['rails.md', read(path.join(skillDir, 'references', 'rails.md'))],
+  ]), []);
 });
 
 // 28b: an anchor sits in whichever LOAD-SET file holds it now (SKILL.md, references/steps.md, references/rails.md). It must match exactly once across the
