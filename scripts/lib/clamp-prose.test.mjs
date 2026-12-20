@@ -104,6 +104,70 @@ test('62b8 (iv): rails.md says a present-but-invalid GLOBAL applyConsent asks, i
   ]), []);
 });
 
+// 62b9 (CR-r8-3, item 2): answer (2) is offered only in the folder the session started in. steps.md Step 1 carries the condition, and platform-cc.md's
+// box text must not offer (2) unconditionally. Each string is the round's own words; a cut that drops one reopens the offer from another folder.
+const FOLDER_OFFER_STEPS = ["Offer (2) only while this prompt's working folder", 'a session started here can store an answer for this folder', 'counts as another folder'];
+const FOLDER_OFFER_BOX = 'elsewhere `this once · always in every project · no`';
+export const folderOfferProblems = (files) => {
+  const out = [];
+  for (const [label, text] of files) {
+    const want = label.includes('platform-cc') ? [FOLDER_OFFER_BOX] : FOLDER_OFFER_STEPS;
+    for (const s of want) if (!text.includes(s)) out.push(`${label}: lost "${s}"`);
+  }
+  return out;
+};
+test('62b9 (CR-r8-3): answer (2) is offered only in the session folder, in steps.md and platform-cc.md, both copies', () => {
+  assert.deepEqual(folderOfferProblems([
+    ['skills/coalboard/references/steps.md', read(path.join(skillDir, 'references', 'steps.md'))],
+    ['plugin/skills/coalboard/references/steps.md', read(path.join(root, 'plugin', 'skills', 'coalboard', 'references', 'steps.md'))],
+    ['skills/coalboard/references/platform-cc.md', read(path.join(skillDir, 'references', 'platform-cc.md'))],
+    ['plugin/skills/coalboard/references/platform-cc.md', read(path.join(root, 'plugin', 'skills', 'coalboard', 'references', 'platform-cc.md'))],
+  ]), []);
+});
+
+// 62b9 (W-19, item 1): SECURITY.md names the residual that a printed prefix can be forged by another installed program, and no longer claims the agent
+// tells such a line apart by reading. The old clause is the claim the round replaces.
+const FOREIGN_LINE_KEEP = "prints under CoalBoard's prefix is not told apart by the agent; such a program already runs as you";
+const FOREIGN_LINE_DROP = "is ignored by the agent's reading, not by code";
+export const foreignLineResidualProblems = (files) => {
+  const out = [];
+  for (const [label, text] of files) {
+    if (!text.includes(FOREIGN_LINE_KEEP)) out.push(`${label}: no residual sentence for a line another program prints under CoalBoard's prefix`);
+    if (!text.includes('W-19')) out.push(`${label}: the residual does not name W-19`);
+    if (text.includes(FOREIGN_LINE_DROP)) out.push(`${label}: still claims another plugin's line is ignored by the agent's reading`);
+  }
+  return out;
+};
+test('62b9 (W-19): SECURITY.md names the forged-prefix residual and drops the claim that the agent ignores another plugin\'s line', () => {
+  assert.deepEqual(foreignLineResidualProblems([
+    ['SECURITY.md', read(path.join(root, 'SECURITY.md'))],
+  ]), []);
+});
+
+// 62b9 (CR-r8-3 item 3, F-r8-1): a GLOBAL applyConsent that is not a boolean keeps the question, and the words "no explicit applyConsent" are gone from the
+// four sites that carried them (steps.md Step 1 and Step 4.4, README, the config template). rails.md is not in this cell: its :31 sentence about a valid
+// explicit GLOBAL boolean is true and stays.
+const NO_GLOBAL_KEY = /no (?:GLOBAL|global) `applyConsent` key at all/i;
+const OLD_EXPLICIT = /no explicit (?:GLOBAL |global )?`applyConsent`/;
+const NOT_BOOL = /that is not `?true`? or `?false`?/;
+export const noExplicitConsentProblems = (files) => {
+  const out = [];
+  for (const [label, text] of files) {
+    if (OLD_EXPLICIT.test(text)) out.push(`${label}: still says "no explicit applyConsent"`);
+    if (!NO_GLOBAL_KEY.test(text)) out.push(`${label}: does not say "no GLOBAL applyConsent key at all"`);
+    if (!NOT_BOOL.test(text)) out.push(`${label}: does not say a GLOBAL applyConsent that is not true or false keeps the question`);
+  }
+  return out;
+};
+test('62b9 (F-r8-1): steps.md, README and the config template say a GLOBAL applyConsent that is not a boolean keeps the question', () => {
+  assert.deepEqual(noExplicitConsentProblems([
+    ['skills/coalboard/references/steps.md', read(path.join(skillDir, 'references', 'steps.md'))],
+    ['plugin/skills/coalboard/references/steps.md', read(path.join(root, 'plugin', 'skills', 'coalboard', 'references', 'steps.md'))],
+    ['README.md', read(path.join(root, 'README.md'))],
+    ['platform-configs/.coalboard.json', read(path.join(root, 'platform-configs', '.coalboard.json'))],
+  ]), []);
+});
+
 // 28b: an anchor sits in whichever LOAD-SET file holds it now (SKILL.md, references/steps.md, references/rails.md). It must match exactly once across the
 // load set, and the test proves the same failure wherever the text lives.
 const SKILL = 'skills/coalboard/SKILL.md';
