@@ -42,9 +42,13 @@ test('an inode mismatch between the record and the folder is not a holding recor
   assert.equal(folderRecordHolds(rec('7'), FOLDER, '8'), false);
   assert.equal(decideFable({}, {}, FOLDER, '8', rec('7')).answer, 'ask');
 });
-test('a record with no inode holds for any folder inode, and a folder with no inode holds for any record', () => {
-  assert.equal(folderRecordHolds(rec(null), FOLDER, '9'), true);
-  assert.equal(folderRecordHolds(rec('7'), FOLDER, null), true);
+// 62b7 (exemplar Task 3, CoalTipple's ruled shape): a record with no inode counts only where the folder reports none now, and a record with an inode
+// counts on an equal inode only. The old cell said a null on either side holds for any inode (turned here, named: it pinned the shape this round removes).
+test('62b7: a record with no inode holds only where the folder reports no inode now; a record with an inode is no record where the folder reports none', () => {
+  assert.equal(folderRecordHolds(rec(null), FOLDER, '9'), false);
+  assert.equal(folderRecordHolds(rec(null), FOLDER, null), true);
+  assert.equal(folderRecordHolds(rec('7'), FOLDER, null), false);
+  assert.equal(folderRecordHolds(rec('7'), FOLDER, '7'), true);
 });
 test('a store without schema 1 holds nothing', () => {
   assert.equal(folderRecordHolds({ schema: 2, folders: { [FOLDER]: { ino: null } } }, FOLDER, null), false);

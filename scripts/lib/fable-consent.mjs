@@ -18,13 +18,13 @@ function fableValue(v) {
   const s = typeof v === 'string' ? v.toLowerCase() : '';
   return s === 'ask' || s === 'always' || s === 'never' ? s : undefined; // anything else reads as absent
 }
-// A folder record counts when the schema is 1, the path matches, and, where the record and the folder both carry an inode, the inodes match.
+// A folder record counts when the schema is 1, the path matches, and the inode matches: a record with an inode counts only on an equal inode, and a record with none (null) counts only where the folder reports none now (62b7: both directions fall toward asking).
 function folderRecordHolds(store, folder, ino) {
   if (!store || typeof store !== 'object' || store.schema !== 1 || !store.folders || typeof store.folders !== 'object' || typeof folder !== 'string') return false;
   if (!Object.prototype.hasOwnProperty.call(store.folders, folder)) return false;
   const rec = store.folders[folder];
   if (!rec || typeof rec !== 'object') return false;
-  if (rec.ino == null || ino == null) return true;
+  if (rec.ino == null) return ino == null;
   return typeof rec.ino === 'string' && typeof ino === 'string' && rec.ino === ino;
 }
 // user, project: the parsed config objects (or null); folder: the session folder's real path; ino: its inode as a decimal string or null; store: the parsed folder store or null.

@@ -27,13 +27,14 @@ const FOUR_ANSWERS_IN_VIEW = /ASK → ONE question with four options, in this or
 export const noDecidedProblems = (skill, steps) => {
   const out = [];
   for (const [label, text] of [['SKILL.md GATE 2', skill], ['steps.md Step 1', steps]]) {
-    const m = text.match(NO_DECIDED_SENTENCE);
-    if (!m) { out.push(`${label}: no no-decided-line sentence`); continue; }
-    if (!/\(1\) this once/.test(m[0]) || !/\(4\) no/.test(m[0])) out.push(`${label}: the sentence does not offer (1) this once and (4) no`);
-    if (/\(2\)|\(3\)|always in (this project|every project)/.test(m[0])) out.push(`${label}: the sentence offers answer (2) or (3)`);
+    // 62b7: a site may name the case in a parenthesis first; every such sentence is read, and one of them must be the offer.
+    const all = [...text.matchAll(new RegExp(NO_DECIDED_SENTENCE.source, 'g'))].map((x) => x[0]);
+    if (!all.some((x) => /\(1\) this once/.test(x) && /\(4\) no/.test(x))) { out.push(`${label}: no no-decided-line sentence offers (1) this once and (4) no`); continue; }
+    if (all.some((x) => /\(2\)|\(3\)|always in (this project|every project)/.test(x))) out.push(`${label}: a no-decided-line sentence offers answer (2) or (3)`);
   }
   if (!FOUR_ANSWERS_IN_VIEW.test(steps)) out.push('steps.md: the hook-line case no longer lists the four answers, in order');
-  if (!steps.includes('Where the line printed at this prompt is in view, the four answers stand as written.')) out.push("steps.md: the sentence that keeps the four answers where the hook's line is in view is missing");
+  // 62b7 turned (named): the separate "Where the hook's line is in view, the four answers stand" sentence was removed by the round's text. The four answers
+  // in order in the hook-line ASK sentence (FOUR_ANSWERS_IN_VIEW above) are the requirement that stays.
   return out;
 };
 test('62b4 CR-9: with no decided fable line the ask offers only (1) this once and (4) no, in steps.md and SKILL.md GATE 2; the four answers stand where the hook line is in view', () => {
