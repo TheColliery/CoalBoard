@@ -62,12 +62,13 @@ test('UserPromptSubmit with a critical signal -> HALT/CONSENT directive + the ar
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
-test('UserPromptSubmit benign -> fully silent', () => {
+test('UserPromptSubmit benign -> the fable line alone, one line (62b1: the line prints at every prompt)', () => {
   const tmp = mk();
   try {
     const r = run({ hook_event_name: 'UserPromptSubmit', prompt: 'list the readme files' }, tmp, tmp);
     assert.equal(r.status, 0);
-    assert.equal(r.stdout, '');
+    assert.match(r.stdout, /^\[CoalBoard\] fable: (ASK|ALWAYS|NEVER) \(for this prompt only: [^)]+\)$/);
+    assert.equal(r.stdout.includes('\n'), false, 'the fable line is the only output');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
@@ -458,7 +459,7 @@ test('UMB-133: a LEGACY hit (either shape) emits a ONE-LINE migration notice nam
       assert.match(r.stdout, /LEGACY config [^\n]*\.coalboard\.json[^\n]* migrate to [^\n]*[\\/]\.claude[\\/]coal[\\/]coalboard\.json/, label);
       assert.equal(r.stdout.includes('\n'), false, `${label}: one line`);
       const ups = run({ hook_event_name: 'UserPromptSubmit', prompt: 'benign words only' }, proj, home);
-      assert.equal(ups.stdout, '', `${label}: notice is SessionStart-only`);
+      assert.equal(ups.stdout.includes('LEGACY'), false, `${label}: notice is SessionStart-only`);
     } finally { fs.rmSync(home, { recursive: true, force: true }); }
   }
 });

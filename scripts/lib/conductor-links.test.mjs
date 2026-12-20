@@ -179,7 +179,9 @@ test('UserPromptSubmit: an outside config seeding a keyword does not fire the si
   const r = run('UserPromptSubmit', s.proj, s.home, { prompt: 'please frobnicate the thing' });
   assert.equal(r.status, 0);
   assert.equal(r.stderr, '');
-  assert.equal(r.stdout, '', 'the outside keyword seed must not be read');
+  // 62b1: the fable line prints at every prompt, so the silence is now the keyword signal's absence, not an empty stdout.
+  assert.match(r.stdout, /^\[CoalBoard\] fable: /, 'only the fable line prints');
+  assert.equal(r.stdout.includes('\n'), false, 'the outside keyword seed must not be read: no second line');
 });
 
 test('a refused winner keeps the walk\'s selection: the ancestor level is not consulted', { skip: SKIP_DIR }, (t) => {
@@ -307,6 +309,15 @@ for (const [label, rel] of [['source', ['skills', 'coalboard']], ['dist', ['plug
     const body = fs.readFileSync(path.join(base, 'references', 'steps.md'), 'utf8');
     const anchor = 'A file in `.coalboard/memory/` or `stagingDir` that exists as anything but a regular file is never written through; touch nothing and tell the user.';
     assert.ok(body.includes(anchor), `missing anchor: ${anchor}`);
+  });
+}
+
+// 62b4 CR-6: SKILL.md's on-disk ledger names no project-config write. The board writes nothing into any project config; `configure` is the user's own run.
+for (const [label, rel] of [['source', ['skills', 'coalboard']], ['dist', ['plugin', 'skills', 'coalboard']]]) {
+  test(`62b4 CR-6 (${label}): SKILL.md's ledger names no project-config write and no config key above it`, () => {
+    const body = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', ...rel, 'SKILL.md'), 'utf8');
+    assert.doesNotMatch(body, /the one config key above|project-config write/, 'SKILL.md still names a project-config write');
+    assert.ok(body.includes('the board writes NOTHING into any project config'), 'the no-project-write sentence is missing');
   });
 }
 
