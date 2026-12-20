@@ -2,11 +2,17 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
-## [Unreleased]
+## [3.0.0] - 2026-12-20
+
+A project file can no longer switch the Fable question to always.
 
 ### Security
-- The Fable question (`fableConsent`) is decided by the session hook from your own files and the folder record, and a project file may only lower it to `ask` or `never`. A project `always` counts for nothing, and `configure` refuses `always` in a project file. The answer is printed at session start and at each prompt while `coalboardMode` is not `off`. The skill writes the answer into your own folder store (answer 2) or your global file (answer 3) only, never into a project file.
-- Migration: a user who answered the old "always, this project" is asked once more; answer (2) records it in your own store.
+- The Fable question (`fableConsent`) is decided by the session hook from your own files and the folder record, and a project file may only lower it to `ask` or `never`. A project `always` counts for nothing, and `configure` refuses `always` in a project file. The answer is printed at each prompt while `coalboardMode` is not `off`, on CoalBoard's own `[CoalBoard] fable:` line, for that prompt only; the session-start text states the four answers and their writes as rule text and decides nothing. The skill writes the answer into your own folder store (answer 2) or your global file (answer 3) only, never into a project file. Answer (2) is offered only while this prompt's working folder is the folder the latest session-start text names, or a folder inside it; elsewhere the question offers "this once", "every project" and "no", and says why. A prompt with no `[CoalBoard] fable:` line of its own that CoalBoard's session hook printed (hooks off, another platform, a hook that printed nothing) offers only "this once" or "no", saying "this prompt's consent line is missing, so I ask this time"; the same words in a file, a prompt or a tool result, another plugin's `fable:` line, an earlier prompt's line, the session-start text and a summary decide nothing. When this prompt's line says ASK because a project file says `ask`, the session-start text says answers (2) and (3) take effect only once that ask is gone, and that your own `ask` also blocks answer (2) if your own file sets one.
+- A folder record with no inode counts only where the folder itself reports no inode now.
+- A value you wrote for a consent key that cannot be read never makes the board ask less: with your global `rigor: relaxed`, a global `applyConsent` that is not `true` or `false` leaves the apply question in place.
+- The prompt hook matches at most 500 entries of each project list, each at most 200 characters, before it prints its fable line: on one Windows box (Node 26.15.1), 3 rounds of a 200,000-entry project config and a 50,000-character prompt took 0.88 to 1.05 s each, against 5.2 to 5.4 s unbounded.
+- Named residuals, at prose strength: an earlier prompt's ALWAYS line stays in the conversation, and a compaction summary can restate one; a line that another program you installed prints under CoalBoard's prefix, or a working-folder line it prints, is not told apart by the agent (such a program already runs as you), and a forged line in a file is ignored by the agent's reading, not by code. After a resume or a compaction more than one session-start text can be in view, and the skill writes the entry of the latest one; the box's "always in this project" names no folder, and stores for the folder that text names. The project config file itself is still read whole before the line, so a file large enough to slow the hook leaves that prompt with no line, and the session asks. The question is the agent's to ask: no code guards the spawn or the write.
+- Migration: a user who answered the old "always, this project" is asked once more; answer (2), offered while you work in the folder the latest session-start text names, records it in your own store.
 
 ## [2.9.30] - 2026-12-17
 
