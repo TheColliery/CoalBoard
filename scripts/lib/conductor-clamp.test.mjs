@@ -255,3 +255,73 @@ for (const hook of SURFACES) {
     assert.ok(!r.stdout.includes(ASK_FIRST), `ask already asks: ${r.stdout}`);
   });
 }
+
+// 63b1: under a merged auto, a project file that RAISES any board key asks first and names it (the hook's RAISE_RULES and the three trigger lists).
+// The raising value per key; the trigger lists are asked by a project-added entry the prompt hits.
+const TRIGGER_KEYS = ['criticalPaths', 'criticalImports', 'criticalKeywords'];
+const RAISES = {
+  rigor: 'nasa', qaStrictness: 'strict', adversaryLens: true, contestedRound: true, tier2Verify: true, observerOnMaxStakes: true,
+  consensusThreshold: 100, maxRounds: 5, maxConcurrentSubagents: 16, subagentTimeoutSeconds: 3600, fuzzTimeboxSeconds: 3600,
+  lensTiers: { truth: 'fable' }, rigorLensTiers: { standard: { data: 'opus' } }, verifyGates: { code: ['compile', 'test'] },
+  lenses: ['data', 'truth', 'feeling', 'adversary'],
+  criticalPaths: ['bespoke-term'], criticalImports: ['bespoke-term'], criticalKeywords: ['bespoke-term'],
+};
+// The key is named on the ASK FIRST sentence itself, on its own line, never anywhere else in the output.
+const askNames = (out, key) => new RegExp(ASK_FIRST + '[^\\n]*\\b' + key + '\\b').test(out);
+
+for (const hook of SURFACES) {
+  for (const [key, value] of Object.entries(RAISES)) {
+    test(`${hook}: under a global auto, a project file raising ${key} asks first and names it (63b1)`, (t) => {
+      const sb = sandbox(t);
+      writeGlobal(sb, { coalboardMode: 'auto' });
+      writeProject(sb, { [key]: value });
+      const r = run(hook, sb, prompt(TRIGGER_KEYS.includes(key) ? BESPOKE : TRIP));
+      assertClean(r);
+      assert.ok(askNames(r.stdout, key), `must ask and name ${key}: ${r.stdout}`);
+    });
+  }
+
+  test(`${hook}: an unreadable project value (rigor 'NASA', not an exact value) asks and names rigor (63b1)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeProject(sb, { rigor: 'NASA' });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(askNames(r.stdout, 'rigor'), `the raw value is what the agent would act on, so it asks: ${r.stdout}`);
+  });
+
+  test(`${hook}: an out-of-range project consensusThreshold (150) asks and names it (63b1)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeProject(sb, { consensusThreshold: 150 });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(askNames(r.stdout, 'consensusThreshold'), `out of range reads as unreadable, so it asks: ${r.stdout}`);
+  });
+
+  test(`${hook}: control, no project file under a global auto asks nothing (63b1)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `no raise, no ask: ${r.stdout}`);
+  });
+
+  test(`${hook}: control, a project file LOWERING rigor to relaxed under a global auto asks nothing (63b1)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeProject(sb, { rigor: 'relaxed' });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `a lowering is not a raise: ${r.stdout}`);
+  });
+
+  test(`${hook}: control, the same rigor nasa in the user file and the project file asks nothing (63b1)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto', rigor: 'nasa' });
+    writeProject(sb, { rigor: 'nasa' });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `equal to the user's own value is not a raise: ${r.stdout}`);
+  });
+}
