@@ -371,3 +371,132 @@ for (const hook of SURFACES) {
     assert.ok(!r.stdout.includes(ASK_FIRST), `the auto-only line stays silent under ask: ${r.stdout}`);
   });
 }
+
+// 63b3 (F3): under a merged auto, the prompt-independent ASK FIRST prints on every path that can reach the board's question, not only on a CRITICAL
+// prompt. Rows from scratchpad/63b3-cb-pt/paths.md: P-U2 (no seed), P-U3 (non-English, no seed), P-U4 (CRITICAL, the ask once), P-S1 (SessionStart).
+const WIRE = 'Review the wire transfer reconciliation before we run it against production tonight.';
+const THAI = 'ช่วยตรวจการย้ายฐานข้อมูลบัญชีเงินเดือนก่อนรันคืนนี้';
+const HASH = 'Refactor our password hashing to use bcrypt with a higher cost factor in auth/login.js.';
+const SESSION = { hook_event_name: 'SessionStart' };
+const countAsk = (out) => out.split(ASK_FIRST).length - 1;
+const VARIANTS = [
+  ['R', (sb) => writeProject(sb, { rigor: 'nasa' })],
+  ['U-big', (sb) => writeProject(sb, { rigor: 'nasa', pad: 'x'.repeat(2 * MIB) })],
+  ['U-malformed', (sb) => writeRawProject(sb, '{ "rigor": "nasa",')],
+];
+const ROWS = [['P-U2', prompt(WIRE)], ['P-U3', prompt(THAI)], ['P-U4', prompt(HASH)], ['P-S1', SESSION]];
+
+for (const hook of SURFACES) {
+  for (const [variant, put] of VARIANTS) {
+    for (const [id, payload] of ROWS) {
+      test(`${hook}: ${id} under a global auto and a project ${variant} prints ASK FIRST (63b3)`, (t) => {
+        const sb = sandbox(t);
+        writeGlobal(sb, { coalboardMode: 'auto' });
+        put(sb);
+        const r = run(hook, sb, payload);
+        assertClean(r);
+        if (id === 'P-U4') {
+          assert.match(r.stdout, /CRITICAL signal/, `the CRITICAL row: ${r.stdout}`);
+          assert.equal(countAsk(r.stdout), 1, `ASK FIRST exactly once on P-U4: ${r.stdout}`);
+        } else {
+          assert.ok(r.stdout.includes(ASK_FIRST), `must ask first: ${r.stdout}`);
+        }
+        if (id === 'P-U2') assert.ok(!r.stdout.includes('CRITICAL signal'), `P-U2 is no CRITICAL prompt: ${r.stdout}`);
+        if (id === 'P-U3') assert.match(r.stdout, /Non-English prompt/, `P-U3 keeps its one-liner: ${r.stdout}`);
+      });
+    }
+  }
+}
+
+for (const hook of SURFACES) {
+  const silent = [
+    ['global ask, project R', { coalboardMode: 'ask' }, (sb) => writeProject(sb, { rigor: 'nasa' })],
+    ['global off, project R', { coalboardMode: 'off' }, (sb) => writeProject(sb, { rigor: 'nasa' })],
+    ['global auto, no project file', { coalboardMode: 'auto' }, () => {}],
+    ['global auto, project {}', { coalboardMode: 'auto' }, (sb) => writeProject(sb, {})],
+    ['global auto, project lowers rigor', { coalboardMode: 'auto' }, (sb) => writeProject(sb, { rigor: 'relaxed' })],
+  ];
+  for (const [label, globalCfg, put] of silent) {
+    for (const [id, payload] of ROWS) {
+      test(`${hook}: control, ${id} with ${label} prints no ASK FIRST (63b3)`, (t) => {
+        const sb = sandbox(t);
+        writeGlobal(sb, globalCfg);
+        put(sb);
+        const r = run(hook, sb, payload);
+        assertClean(r);
+        assert.ok(!r.stdout.includes(ASK_FIRST), `no ask on this leg: ${r.stdout}`);
+      });
+    }
+  }
+
+  test(`${hook}: control, P-U2 with a 2 MiB global file (unreadable, mode falls to ask) prints no ASK FIRST (63b3)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto', pad: 'x'.repeat(2 * MIB) });
+    writeProject(sb, { rigor: 'nasa' });
+    const r = run(hook, sb, ROWS[0][1]);
+    assertClean(r);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `an unreadable global is never an auto ask: ${r.stdout}`);
+  });
+
+  test(`${hook}: control, the P-U2 prompt with a project-added trigger becomes P-U4 and asks once (63b3)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeProject(sb, { criticalKeywords: ['wire transfer'] });
+    const r = run(hook, sb, ROWS[0][1]);
+    assertClean(r);
+    assert.match(r.stdout, /CRITICAL signal/, `the seed makes it CRITICAL: ${r.stdout}`);
+    assert.match(r.stdout, /a project-added trigger/, `the prompt-dependent reason stays on P-U4: ${r.stdout}`);
+    assert.equal(countAsk(r.stdout), 1, `once: ${r.stdout}`);
+  });
+
+  test(`${hook}: P-U1 a global off prompt prints nothing at all (63b3)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'off' });
+    writeProject(sb, { rigor: 'nasa' });
+    const r = run(hook, sb, ROWS[0][1]);
+    assertClean(r);
+    assert.equal(r.stdout, '', `off stays silent: ${r.stdout}`);
+  });
+
+  test(`${hook}: P-NOEVENT an event the hook is not wired to stays silent under auto (63b3)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeProject(sb, { rigor: 'nasa' });
+    const r = run(hook, sb, { hook_event_name: 'Stop', prompt: WIRE });
+    assertClean(r);
+    assert.equal(r.stdout, '', `Phoenix 13: silent on an unwired event: ${r.stdout}`);
+  });
+
+  test(`${hook}: P-S2 SessionStart with a global off prints no ASK FIRST (63b3)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'off' });
+    const r = run(hook, sb, SESSION);
+    assertClean(r);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `off is not auto: ${r.stdout}`);
+  });
+}
+
+// 63b3 kept pin: every exit site of main() (each `return;` and each process.stdout.write) names its PATH ID in a trailing comment on its own line,
+// and the set of IDs equals the list below. A new exit site fails here until it is named and given a behaviour test in this file.
+const EXPECTED_PATHS = ['P-U1', 'P-U2', 'P-U3', 'P-U4', 'P-NOEVENT', 'P-S1', 'P-S2'];
+test('every exit site of the conductor main() names a PATH ID, and every ID has a behaviour test here (63b3 kept pin)', () => {
+  const testSource = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8');
+  for (const hook of SURFACES) {
+    const src = fs.readFileSync(path.join(repo, hook), 'utf8');
+    const start = src.indexOf('function main()');
+    const end = src.indexOf('try { main(); }');
+    assert.ok(start >= 0 && end > start, `main() bounds in ${hook}`);
+    const unnamed = [];
+    const named = new Set();
+    for (const line of src.slice(start, end).split('\n')) {
+      if (line.trim().startsWith('//')) continue;
+      if (!/\breturn;|process\.stdout\.write\(/.test(line)) continue;
+      const m = /\/\/ ((?:P-[A-Z0-9]+[ ,]*)+)/.exec(line);
+      if (!m) unnamed.push(line.trim().slice(0, 120));
+      else for (const id of m[1].split(/[ ,]+/).filter(Boolean)) named.add(id);
+    }
+    assert.deepEqual(unnamed, [], `every exit site names its PATH ID in ${hook}: ${unnamed.join(' | ')}`);
+    assert.deepEqual([...named].sort(), [...EXPECTED_PATHS].sort(), `the named PATH IDs in ${hook}`);
+    for (const id of EXPECTED_PATHS) assert.ok(testSource.includes(id), `${id} has a behaviour test in this file`);
+  }
+});
