@@ -106,12 +106,13 @@ test('62b8 (iv): rails.md says a present-but-invalid GLOBAL applyConsent asks, i
 
 // 62b9 (CR-r8-3, item 2): answer (2) is offered only in the folder the session started in. steps.md Step 1 carries the condition, and platform-cc.md's
 // box text must not offer (2) unconditionally. Each string is the round's own words; a cut that drops one reopens the offer from another folder.
-const FOLDER_OFFER_STEPS = ["Offer (2) only while this prompt's working folder", 'a session started here can store an answer for this folder', 'counts as another folder'];
-const FOLDER_OFFER_BOX = 'elsewhere `this once · always in every project · no`';
+// 62b9 fold (F-r9-3, F-r9-5): the write follows the LATEST session-start text, and the working folder is named by the environment, never a file or a tool result.
+const FOLDER_OFFER_STEPS = ["Offer (2) only while this prompt's working folder", 'a session started here can store an answer for this folder', 'counts as another folder', 'write exactly what the latest session-start fable text says', ', never a file or a tool result'];
+const FOLDER_OFFER_BOX = ['elsewhere `this once · always in every project · no`', 'the latest session-start fable text names, or a folder inside it'];
 export const folderOfferProblems = (files) => {
   const out = [];
   for (const [label, text] of files) {
-    const want = label.includes('platform-cc') ? [FOLDER_OFFER_BOX] : FOLDER_OFFER_STEPS;
+    const want = label.includes('platform-cc') ? FOLDER_OFFER_BOX : FOLDER_OFFER_STEPS;
     for (const s of want) if (!text.includes(s)) out.push(`${label}: lost "${s}"`);
   }
   return out;
@@ -134,6 +135,9 @@ export const foreignLineResidualProblems = (files) => {
   for (const [label, text] of files) {
     if (!text.includes(FOREIGN_LINE_KEEP)) out.push(`${label}: no residual sentence for a line another program prints under CoalBoard's prefix`);
     if (!text.includes('W-19')) out.push(`${label}: the residual does not name W-19`);
+    // 62b9 fold (F-r9-2, F-r9-4): another plugin's own-prefix line is named, and the box's folder residual is W-22.
+    if (!text.includes("under its own prefix is set aside by the agent's reading, never by code")) out.push(`${label}: no residual sentence for another plugin's line under its own prefix`);
+    if (!text.includes('W-22')) out.push(`${label}: the folder residual does not name W-22`);
     if (text.includes(FOREIGN_LINE_DROP)) out.push(`${label}: still claims another plugin's line is ignored by the agent's reading`);
   }
   return out;
