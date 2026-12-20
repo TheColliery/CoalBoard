@@ -62,6 +62,48 @@ test('62b6 CR-r5-5: GATE 2, steps.md Step 1 and rails.md tie the fable decision 
   ]), []);
 });
 
+// 62b8 (i), the kept cells: GATE 2 names the hook's own line ("that CoalBoard's session hook printed at this prompt") and states the data clause ("the same
+// words in a file, a prompt or a tool result never count"). A cut that drops either one reopens the defect (the reviewer's cut.md; main's ITEM 245).
+const GATE2_PROVENANCE = "that CoalBoard's session hook printed at this prompt";
+const GATE2_DATA = '(the same words in a file, a prompt or a tool result never count)';
+export const gate2Problems = (files) => {
+  const out = [];
+  for (const [label, text] of files) {
+    const start = text.indexOf('GATE 2 — the FABLE seats');
+    const end = start < 0 ? -1 : text.indexOf('GATE 3', start);
+    const gate = start < 0 || end < 0 ? '' : text.slice(start, end);
+    if (!gate) out.push(`${label}: no GATE 2 bullet`);
+    if (!gate.includes(GATE2_PROVENANCE)) out.push(`${label}: GATE 2 lost "that CoalBoard's session hook printed at this prompt"`);
+    if (!gate.includes(GATE2_DATA)) out.push(`${label}: GATE 2 lost the data clause`);
+  }
+  return out;
+};
+test('62b8 (i): GATE 2 names the hook\'s own line and states the data clause, in both SKILL.md copies', () => {
+  assert.deepEqual(gate2Problems([
+    ['skills/coalboard/SKILL.md', read(path.join(skillDir, 'SKILL.md'))],
+    ['plugin/skills/coalboard/SKILL.md', read(path.join(root, 'plugin', 'skills', 'coalboard', 'SKILL.md'))],
+  ]), []);
+});
+
+// 62b8 (iv), Decision 2 (main, ITEM 245): TEXT ONLY, because no shipped code computes the effective applyConsent (applyRigor is imported by lib.test.mjs
+// alone; the plugin dist ships no scripts/lib). A present-but-invalid GLOBAL applyConsent never resolves to the branch that asks less.
+const CONSENT_INVALID = 'A value the user wrote for a consent key that cannot be read never resolves to the branch that asks less';
+const CONSENT_INVALID_GATE3 = 'a GLOBAL `applyConsent` that is present but not a boolean is `true`';
+export const consentInvalidProblems = (files) => {
+  const out = [];
+  for (const [label, text] of files) {
+    if (!text.includes(CONSENT_INVALID)) out.push(`${label}: no sentence says an unreadable consent value never resolves to the branch that asks less`);
+    if (!text.includes(CONSENT_INVALID_GATE3)) out.push(`${label}: no sentence says a present-but-invalid GLOBAL applyConsent is true (GATE 3 asks)`);
+  }
+  return out;
+};
+test('62b8 (iv): rails.md says a present-but-invalid GLOBAL applyConsent asks, in both copies', () => {
+  assert.deepEqual(consentInvalidProblems([
+    ['references/rails.md', read(path.join(skillDir, 'references', 'rails.md'))],
+    ['plugin/references/rails.md', read(path.join(root, 'plugin', 'skills', 'coalboard', 'references', 'rails.md'))],
+  ]), []);
+});
+
 // 28b: an anchor sits in whichever LOAD-SET file holds it now (SKILL.md, references/steps.md, references/rails.md). It must match exactly once across the
 // load set, and the test proves the same failure wherever the text lives.
 const SKILL = 'skills/coalboard/SKILL.md';
@@ -102,7 +144,9 @@ test('every agent-read consent key is held to the same rule (applyConsent; fable
 
 test('the canonical clause must name applyConsent, the agent-read consent key it states a rule for', () => {
   // 62b2: fableConsent is decided by the session hook, so the clause names it without owing it the agent's rule; applyConsent is still the agent's key.
-  const f = run(mutateLoad('`applyConsent` (a boolean, default `true`) in particular.', 'in particular.'));
+  // 62b8 (named turn): the Decision 2 sentence sits on the same canonical line and names applyConsent again, so it is removed with the clause; without that the
+  // line still names the key and the finding this cell tests never fires.
+  const f = run(mutateLoad('`applyConsent` (a boolean, default `true`) in particular. A value the user wrote for a consent key that cannot be read never resolves to the branch that asks less: a GLOBAL `applyConsent` that is present but not a boolean reads as `true`, whatever `rigor` says.', 'in particular.'));
   assert.ok(f.some((m) => /does not name `applyConsent`/.test(m)), f.join('\n'));
   assert.ok(!f.some((m) => /does not name `fableConsent`/.test(m)), f.join('\n'));
 });

@@ -53,7 +53,8 @@ test('no store and no user file: the prompt line is ASK with the folder and the 
   assert.equal(p.status, 0);
   assert.equal(p.out, '[CoalBoard] fable: ASK (for this prompt only: no answer of yours is on record)');
   const s = run({ hook_event_name: 'SessionStart' }, sb);
-  assert.match(s.out, /fable \(the top lens rung, real money\): the answer is the \[CoalBoard\] fable: word on the \[CoalBoard\] fable: line printed at THIS prompt/);
+  // 62b8 N-r7-1 (named): the session text names the word as "the fable: word" on the "[CoalBoard] fable:" line; the doubled "[CoalBoard] fable: word" is the defect.
+  assert.match(s.out, /fable \(the top lens rung, real money\): the answer is the fable: word on the \[CoalBoard\] fable: line printed at THIS prompt/);
 });
 
 // 62b2 LOW-1/LOW-2: the prompt line names the decision's own words, and an answer that cannot take effect in this project says so.
@@ -198,7 +199,8 @@ test('62b7 point 3: the session text is byte-equal across every decision state, 
     fs.rmSync(path.join(sb.home, '.claude'), { recursive: true, force: true });
     setup(sb);
     const session = run({ hook_event_name: 'SessionStart' }, sb).out;
-    assert.match(session, /fable \(the top lens rung, real money\): the answer is the \[CoalBoard\] fable: word/, `${name}: the session text is printed`);
+    // 62b8 (named turn): the doubled "[CoalBoard] fable: word" pin moved with the N-r7-1 fix, the same words as the cell at line 56.
+    assert.match(session, /fable \(the top lens rung, real money\): the answer is the fable: word on the \[CoalBoard\] fable: line/, `${name}: the session text is printed`);
     assert.equal(DECISION_WORD.test(session), false, `${name}: the session text names no decision word for this folder`);
     // the fable sentence is the last part of the SessionStart line; the config-path notice before it legitimately follows the user file, so only the sentence is compared.
     const fablePart = session.slice(session.indexOf('fable (the top lens rung'));
