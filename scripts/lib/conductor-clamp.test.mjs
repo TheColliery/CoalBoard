@@ -325,3 +325,49 @@ for (const hook of SURFACES) {
     assert.ok(!r.stdout.includes(ASK_FIRST), `equal to the user's own value is not a raise: ${r.stdout}`);
   });
 }
+
+// 63b2 (F1): under a merged auto, a project file the hook FOUND but could not use makes the hook ask first, naming the file and why. The agent can still
+// read the raw file, so the decision is the hook's (hooks-safety section 9, rule (2)). An absent project file and the user's own file never ask this way.
+const MIB = 1024 * 1024;
+const PROJECT_FILE = (sb) => path.join(sb.proj, '.claude', 'coal', 'coalboard.json');
+const writeRawProject = (sb, text) => {
+  fs.mkdirSync(path.dirname(PROJECT_FILE(sb)), { recursive: true });
+  fs.writeFileSync(PROJECT_FILE(sb), text);
+};
+for (const hook of SURFACES) {
+  test(`${hook}: a 2 MiB project config under a global auto asks first and names the file and why (too large) (63b2)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeProject(sb, { rigor: 'nasa', pad: 'x'.repeat(2 * MIB) });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.match(r.stdout, /ASK FIRST[^\n]*coalboard\.json was found but not read \(too large\)/, `must ask and say why: ${r.stdout}`);
+  });
+
+  test(`${hook}: a malformed project config under a global auto asks first and says why (malformed JSON) (63b2)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeRawProject(sb, '{ "rigor": ');
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.match(r.stdout, /ASK FIRST[^\n]*coalboard\.json was found but not read \(malformed JSON\)/, `must ask and say why: ${r.stdout}`);
+  });
+
+  test(`${hook}: control, a valid project config that raises nothing under a global auto asks nothing (63b2)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeProject(sb, { rigor: 'standard' });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `a readable file that raises nothing is not an ask: ${r.stdout}`);
+  });
+
+  test(`${hook}: control, the same 2 MiB project config under a global ask asks nothing (mode ask asks anyway) (63b2)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'ask' });
+    writeProject(sb, { rigor: 'nasa', pad: 'x'.repeat(2 * MIB) });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `the auto-only line stays silent under ask: ${r.stdout}`);
+  });
+}
