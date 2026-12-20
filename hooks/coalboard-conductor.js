@@ -122,6 +122,25 @@ function parseConfig(text) {
   return p && typeof p === 'object' && !Array.isArray(p) ? { cfg: p, reason: null } : { cfg: {}, reason: 'not a JSON object' };
 }
 
+// 63b1 (T-62b7-8): a config file over MAX_CONFIG_BYTES is never read whole. The value and the shape are CoalTipple's (hooks/coaltipple-conductor.js at commit
+// 6a5cbda: MAX_CONFIG_BYTES and readBounded): the buffer is the cap plus one byte, so a file that grows after its size check is refused too. The caller
+// refuses an over-cap file with the reason 'too large', which SessionStart prints as an UNREADABLE line; nothing from the file is used.
+// Measured on this box (Windows, 3 rounds, 2026-12-20): a 2 MiB project config with a 100,002-character prompt, the real hook, median 194 ms on the
+// code before this bound and 136 ms after it. The new code prints the fable line in all three rounds; the old code read the whole file, honoured its
+// coalboardMode off, and printed no fable line.
+const MAX_CONFIG_BYTES = 1024 * 1024;
+// Reads an open config, never past the bound: returns the text, or null when the file is over the cap.
+function readCappedUtf8(fd) {
+  const buf = Buffer.alloc(MAX_CONFIG_BYTES + 1);
+  let got = 0;
+  while (got < buf.length) {
+    const n = fs.readSync(fd, buf, got, buf.length - got, null);
+    if (n === 0) break;
+    got += n;
+  }
+  return got > MAX_CONFIG_BYTES ? null : buf.subarray(0, got).toString('utf8');
+}
+
 // Read + classify ONE config file -> { cfg, reason }. Absent = silent (reason null). Branches on the fs error's
 // CODE, never its message (node/runtime.md section 7): 'a directory' (EISDIR) | 'unreadable' (BOTH EACCES and
 // EPERM -- a Windows ACL denial surfaces as EPERM, and a room that maps EACCES alone stays silent there). Any
@@ -129,7 +148,14 @@ function parseConfig(text) {
 // walk's SELECTION is unchanged (an unreadable candidate still wins and contributes nothing).
 function readConfigFile(f) {
   let content;
-  try { content = fs.readFileSync(f, 'utf8'); } catch (e) {
+  try {
+    const fd = fs.openSync(f, 'r');
+    try {
+      if (Number(fs.fstatSync(fd).size) > MAX_CONFIG_BYTES) return { cfg: {}, reason: 'too large' };
+      content = readCappedUtf8(fd);
+      if (content === null) return { cfg: {}, reason: 'too large' };
+    } finally { fs.closeSync(fd); }
+  } catch (e) {
     const code = e && e.code;
     if (code === 'EISDIR') return { cfg: {}, reason: 'a directory' };
     if (code === 'EACCES' || code === 'EPERM') return { cfg: {}, reason: 'unreadable' };
@@ -188,15 +214,10 @@ function readProjectConfig(file, folder) {
     const st = fs.fstatSync(fd, { bigint: true });
     if (named.ino !== 0n && st.ino !== 0n && (st.dev !== named.dev || st.ino !== named.ino)) return { cfg: {}, reason: 'replaced while it was read' };
     if (!st.isFile()) return { cfg: {}, reason: null };
-    const size = Number(st.size);
-    const buf = Buffer.alloc(size);
-    let got = 0;
-    while (got < size) {
-      const n = fs.readSync(fd, buf, got, size - got, got);
-      if (n === 0) break;
-      got += n;
-    }
-    content = buf.subarray(0, got).toString('utf8');
+    // 63b1 (T-62b7-8): refused before any read when fstat already says it is over the cap; readCappedUtf8 refuses a file that grew past it after the fstat.
+    if (Number(st.size) > MAX_CONFIG_BYTES) return { cfg: {}, reason: 'too large' };
+    content = readCappedUtf8(fd);
+    if (content === null) return { cfg: {}, reason: 'too large' };
   } catch (e) {
     return { cfg: {}, reason: readReason(e) };
   } finally {

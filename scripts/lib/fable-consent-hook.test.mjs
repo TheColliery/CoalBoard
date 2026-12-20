@@ -263,3 +263,41 @@ test('62b7 point 5: a 3 x 34,000-entry project config (under the 1 MiB cap) cost
   const ratio = med(big) / med(baseline);
   assert.ok(ratio < 10, `ratio ${ratio.toFixed(2)}: big median ${med(big).toFixed(0)} ms over baseline median ${med(baseline).toFixed(0)} ms, must be under 10`);
 });
+
+// 63b1 (T-62b7-8): the project config is read at most 1 MiB (CoalTipple's cap, hooks/coaltipple-conductor.js MAX_CONFIG_BYTES at commit 6a5cbda). A file over the
+// cap is refused with the reason 'too large' (SessionStart prints it as an UNREADABLE line) and nothing from it is used; a file of exactly the cap is read whole.
+const CONFIG_CAP = 1024 * 1024;
+const OVER_HEAD = '{"coalboardMode":"off","pad":"';
+function writeBigProject(sb, bytes, head) {
+  const file = path.join(sb.proj, '.claude', 'coal', 'coalboard.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, head + 'x'.repeat(bytes - head.length - 2) + '"}');
+}
+function spawnHook(sb, event) {
+  return spawnSync(process.execPath, [HOOK], { input: JSON.stringify(event), env: env(sb), cwd: sb.proj, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL' });
+}
+test('63b1 (T-62b7-8): a project config over 1 MiB is refused as too large and nothing from it is used: the session line names it and the board stays on', (t) => {
+  const sb = sandbox(t);
+  writeBigProject(sb, 2 * CONFIG_CAP, OVER_HEAD);
+  const r = spawnHook(sb, { hook_event_name: 'SessionStart' });
+  assert.equal(r.signal, null, 'the hook exits on its own, never by the timeout');
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /UNREADABLE: [^;]+ exists but is not a readable config \(too large\); it was skipped/);
+  assert.match(r.stdout, /Consensus board available/, 'the refused file\'s coalboardMode off is not used, so the board is on');
+});
+test('63b1 (T-62b7-8): a project config of exactly 1 MiB is read whole: its coalboardMode off is honoured (control)', (t) => {
+  const sb = sandbox(t);
+  writeBigProject(sb, CONFIG_CAP, OVER_HEAD);
+  const r = spawnHook(sb, { hook_event_name: 'SessionStart' });
+  assert.equal(r.status, 0);
+  assert.doesNotMatch(r.stdout, /too large/);
+  assert.doesNotMatch(r.stdout, /Consensus board available/, 'coalboardMode off in a file of exactly the cap is honoured');
+});
+test('63b1 (T-62b7-8): with a 2 MiB project config and a 100,000-character prompt the hook exits on its own and still prints the fable line', (t) => {
+  const sb = sandbox(t);
+  writeBigProject(sb, 2 * CONFIG_CAP, OVER_HEAD);
+  const r = spawnHook(sb, prompt('hello '.repeat(16667)));
+  assert.equal(r.signal, null, 'the hook exits on its own, never by the timeout');
+  assert.equal(r.status, 0);
+  assert.ok(r.stdout.includes('[CoalBoard] fable:'), 'the fable line is printed');
+});
