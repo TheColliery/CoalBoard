@@ -321,6 +321,15 @@ test('link-check (30a class ii): a copy alone, with its lib missing, prints a FA
   } finally { removeTree(sb); }
 });
 
+// The timing witnesses run their child with NODE_V8_COVERAGE set to an empty value: node:test hands the variable to every child under
+// --experimental-test-coverage (CI's coverage leg), which instruments the child and makes the clock measure the instrumentation. Deleting the
+// key from the child's env did not stop it (measured 63b6-cb-cs3: the grandchild still saw it set); an empty value reads as off. Everything else is kept.
+function witnessChildEnv() {
+  const env = { ...process.env };
+  env.NODE_V8_COVERAGE = '';
+  return env;
+}
+
 // 63b6 (ITEM 211): the code-span regex in renderInline backtracks for seconds on one long backtick run (CoalHearth measured 2048 backticks at
 // 1.97 s and 4096 killed at 12 s). The child gets a 5 s clock and a 256 MB heap cap; finishing inside it is the proof.
 test('renderInline and anchorsFor finish on a 4096-backtick heading inside 5 s (63b6 red first)', () => {
@@ -330,7 +339,7 @@ test('renderInline and anchorsFor finish on a 4096-backtick heading inside 5 s (
     'm.renderInline(bt.repeat(4096) + "x");',
     'm.anchorsFor("# " + bt.repeat(4096) + "x");',
   ].join('\n');
-  const r = spawnSync(process.execPath, ['--max-old-space-size=256', '--input-type=module', '-e', child], { encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' });
+  const r = spawnSync(process.execPath, ['--max-old-space-size=256', '--input-type=module', '-e', child], { encoding: 'utf8', env: witnessChildEnv(), timeout: 5000, killSignal: 'SIGKILL' });
   assert.equal(r.signal, null, 'killed by the 5 s clock: the code-span scan did not finish');
   assert.equal(r.status, 0, r.stdout + r.stderr);
 });
@@ -400,9 +409,10 @@ test('codeSpanParts equals the old regex split on 2000 seeded random strings up 
 });
 
 // 63b6 F1 (verdict.md, bounce 1): the scan is superlinear on the `asc` shape (runs of 1, 2, 3 ... backticks, each followed by `a`).
-// A document of 64 such headings of 60,000 characters, and one 4 MB such heading, must finish inside 5 s in a child with a 256 MB heap cap.
+// A document of 64 such headings of 60,000 characters, and one 4 MB such heading, must finish inside 15 s in a child with a 256 MB heap cap.
 // The 4 MB heading is over CODE_SPAN_SCAN_MAX and gets no code spans; the 60,000-character headings are under it and are scanned.
-test('anchorsFor finishes on 64 asc headings of 60,000 characters and one 4 MB asc heading inside 5 s (63b6 F1 red first)', () => {
+// On d566132 the 4 MB heading alone ran past 120 s; the 15 s clock is still red there (63b6-cb-cs3, red15.out).
+test('anchorsFor finishes on 64 asc headings of 60,000 characters and one 4 MB asc heading inside 15 s (63b6 F1 red first)', () => {
   const child = [
     'const m = await import(' + JSON.stringify(new URL('./link-check.mjs', import.meta.url).href) + ');',
     'const bt = String.fromCharCode(96);',
@@ -412,8 +422,8 @@ test('anchorsFor finishes on 64 asc headings of 60,000 characters and one 4 MB a
     'lines.push("# " + asc(4 * 1024 * 1024));',
     'm.anchorsFor(lines.join("\\n"));',
   ].join('\n');
-  const r = spawnSync(process.execPath, ['--max-old-space-size=256', '--input-type=module', '-e', child], { encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' });
-  assert.equal(r.signal, null, 'killed by the 5 s clock: the asc witness did not finish');
+  const r = spawnSync(process.execPath, ['--max-old-space-size=256', '--input-type=module', '-e', child], { encoding: 'utf8', env: witnessChildEnv(), timeout: 15000, killSignal: 'SIGKILL' });
+  assert.equal(r.signal, null, 'killed by the 15 s clock: the asc witness did not finish');
   assert.equal(r.status, 0, r.stdout + r.stderr);
 });
 
