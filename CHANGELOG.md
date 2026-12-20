@@ -2,10 +2,12 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
-## [Unreleased]
+## [3.0.0] - 2026-12-20
+
+A project file can no longer switch the Fable question to always
 
 ### Security
-- The Fable question (`fableConsent`) is decided by the session hook from your own files and the folder record, and a project file may only lower it to `ask` or `never`. A project `always` counts for nothing, and `configure` refuses `always` in a project file. The answer is printed at session start and at each prompt while `coalboardMode` is not `off`. The skill writes the answer into your own folder store (answer 2) or your global file (answer 3) only, never into a project file.
+- The Fable question (`fableConsent`) is decided by the session hook from your own files and the folder record, and a project file may only lower it to `ask` or `never`. A project `always` counts for nothing, and `configure` refuses `always` in a project file. The answer is printed at session start and at each prompt while `coalboardMode` is not `off`. The skill writes the answer into your own folder store (answer 2) or your global file (answer 3) only, never into a project file. With no decided fable line in view (hooks off, another platform), the ask offers only "this once" or "no", because nothing there would read a stored "always". The decision is the `fable:` line printed at this prompt; a prompt with no `fable:` line of its own asks the same way. When a project file says `ask`, the line says so, and says that your own `ask` also blocks answer (2) if your own file sets one.
 - Migration: a user who answered the old "always, this project" is asked once more; answer (2) records it in your own store.
 
 ## [2.9.30] - 2026-12-17
