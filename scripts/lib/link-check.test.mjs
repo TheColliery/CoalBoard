@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 const CALL_TIMEOUT_MS = 30000; // measured 2026-10-17 on this box: git init max 215 ms, git add max 216 ms, git commit max 429 ms, the link-check engine on one file max 167 ms (n=5 each); ~70x the slowest call, ~180x the engine
 const CALL_KILL = 'SIGKILL';
 import { fileURLToPath } from 'node:url';
-import { slug, renderInline, anchorsFor, checkFile, Anchorer, codeSpanParts } from './link-check.mjs';
+import { slug, renderInline, anchorsFor, checkFile, Anchorer, codeSpanParts, CODE_SPAN_SCAN_MAX } from './link-check.mjs';
 import { gitEnv } from './git-env.mjs';
 import { removeTree } from './test-teardown.mjs';
 
@@ -397,4 +397,40 @@ test('codeSpanParts equals the old regex split on 2000 seeded random strings up 
     compared += 1;
   }
   assert.equal(compared, 2000);
+});
+
+// 63b6 F1 (verdict.md, bounce 1): the scan is superlinear on the `asc` shape (runs of 1, 2, 3 ... backticks, each followed by `a`).
+// A document of 64 such headings of 60,000 characters, and one 4 MB such heading, must finish inside 5 s in a child with a 256 MB heap cap.
+// The 4 MB heading is over CODE_SPAN_SCAN_MAX and gets no code spans; the 60,000-character headings are under it and are scanned.
+test('anchorsFor finishes on 64 asc headings of 60,000 characters and one 4 MB asc heading inside 5 s (63b6 F1 red first)', () => {
+  const child = [
+    'const m = await import(' + JSON.stringify(new URL('./link-check.mjs', import.meta.url).href) + ');',
+    'const bt = String.fromCharCode(96);',
+    "const asc = (n) => { let s = ''; for (let k = 1; s.length < n; k += 1) s += bt.repeat(k) + 'a'; return s.slice(0, n); };",
+    'const lines = [];',
+    'for (let i = 0; i < 64; i += 1) lines.push("# " + asc(60000));',
+    'lines.push("# " + asc(4 * 1024 * 1024));',
+    'm.anchorsFor(lines.join("\\n"));',
+  ].join('\n');
+  const r = spawnSync(process.execPath, ['--max-old-space-size=256', '--input-type=module', '-e', child], { encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' });
+  assert.equal(r.signal, null, 'killed by the 5 s clock: the asc witness did not finish');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+// 63b6 F1 (b): the bound. At exactly CODE_SPAN_SCAN_MAX characters the span is still scanned and agrees with the old regex; one character
+// over, the raw text gets no code spans, so the backticks stay literal.
+test('renderInline keeps a code span at exactly CODE_SPAN_SCAN_MAX characters and agrees with the old regex (63b6 F1 bound, inside)', () => {
+  const BT = String.fromCharCode(96);
+  const s = BT + 'a' + BT + 'b'.repeat(CODE_SPAN_SCAN_MAX - 3);
+  assert.equal(s.length, CODE_SPAN_SCAN_MAX);
+  assert.deepEqual(codeSpanParts(s), oldCodeSpanParts(s));
+  assert.ok(renderInline(s).startsWith('a'), 'the span is rendered as code text');
+});
+
+test('renderInline gives no code spans one character over CODE_SPAN_SCAN_MAX (63b6 F1 bound, outside)', () => {
+  const BT = String.fromCharCode(96);
+  const s = BT + 'a' + BT + 'b'.repeat(CODE_SPAN_SCAN_MAX - 2);
+  assert.equal(s.length, CODE_SPAN_SCAN_MAX + 1);
+  assert.deepEqual(codeSpanParts(s), [{ code: false, t: s }]);
+  assert.ok(renderInline(s).startsWith(BT + 'a' + BT), 'the backticks stay literal');
 });
