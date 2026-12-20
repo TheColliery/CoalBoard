@@ -41,7 +41,7 @@ The clean `plugin/` distribution is generated from source by `node scripts/build
 CoalBoard is evaluated against [NVIDIA SkillSpector](https://github.com/NVIDIA/skillspector), run locally via `uvx` (no install), static stage only (`--no-llm`).
 
 * **Scan:** 2026-12-20 15:25 UTC (report `skillspector-20261220T152333Z.json`), CoalBoard v3.0.0 dist (`plugin/`, the `v3.0.0` tag at `145bca2`), SkillSpector v2.13.4 pinned to commit `5482446` (`54824463814a0be01360792523ec7245a69190fc`), static stage only.
-* **Score:** 93/100 (CRITICAL static), recommendation DO_NOT_INSTALL, max issue severity HIGH. **20 findings (14 HIGH, 6 MEDIUM), none a defect** (the house ruling, unchanged): the same 20 as the v2.9.26 report (`skillspector-20261202T020836Z.json`), matched by pattern, file and fingerprint, with none new and none gone; 15 of them moved by line only.
+* **Score:** 93/100 (CRITICAL static), recommendation DO_NOT_INSTALL, max issue severity HIGH. **20 findings (14 HIGH, 6 MEDIUM), none a defect** (the house ruling, unchanged): the same 20 as the v2.9.26 report (`skillspector-20261202T020836Z.json`), matched by pattern, file and fingerprint, with none new and none gone; 10 of them moved within their file (8 by line, 2 by column on the same line).
 * **Finding classes:**
   * RA1 Self-Modification ×12—the consent-gated self-update text in `commands/update.md`, `hooks/coalboard-conductor.js` and the plugin `README.md`: the hook only schedules and never networks, and the agent offers the platform's own `claude plugin update`.
   * EA2 Autonomous Decision Making ×5—the user-configured standing-consent modes, whose default is `ask`, and the rule that Fable never seats in the opinion lane.
