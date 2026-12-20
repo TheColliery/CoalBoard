@@ -78,4 +78,4 @@ The board is built so that reviewing untrusted work cannot harm the host:
 ## Limits of the Fable question
 - Code strength (the hook): the answer the session hook prints at session start and at each prompt (none while `coalboardMode` is `off`) is decided from your own files and the folder record. A project file can only lower it.
 - Prose strength (the skill text): the agent asks the question, and writes answer (2) or (3) to the store or file the hook names. Nothing in code stops the agent from doing otherwise.
-- The folder: the answer is kept for the folder the session hook runs in (the session's project folder when it holds the working folder). After a mid-session change of folder the hook may key a different folder; that only makes the question appear again. Not measured.
+- The folder: the answer is kept for the folder the session hook runs in (the session's project folder when it holds the working folder). After a mid-session change of folder the hook may key a different folder, so the question can appear again; and the line printed for the earlier folder stays in view until the next prompt prints the line for the new one. Not measured.
