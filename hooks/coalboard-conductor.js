@@ -86,7 +86,7 @@ function fableSentenceRaw(kind, globalCfg, projectCfg) {
   const globalFile = JSON.stringify(path.join(os.homedir(), '.claude', '.coalboard.json'));
   // 62b2 LOW-2: an ask that a PROJECT file sets cannot be lifted by answers (2) or (3) here, so the line says so.
   const ASK_NOTE = decision.why === 'your own file says ask' ? ' Note: your own file says ask, so you are asked every time; answer (2) takes effect only once that ask is gone.'
-    : decision.why === 'this project file says ask' ? ' Note: this project file says ask, so you are asked every time here; answers (2) and (3) take effect only once that ask is gone.' : '';
+    : decision.why === 'this project file says ask' ? ' Note: this project file says ask, so you are asked every time here; answers (2) and (3) take effect only once that ask is gone' + (fableValue(globalCfg && globalCfg.fableConsent) === 'ask' ? ', and your own file says ask too, so answer (2) also needs that ask gone.' : '.') : '';
   if (decision.answer === 'always') {
     return kind === 'prompt' ? `[CoalBoard] fable: ALWAYS (decided now: ${decision.why})` : `fable (the top lens rung, real money): ALWAYS (${decision.why}): a fable seat starts without a question.`;
   }

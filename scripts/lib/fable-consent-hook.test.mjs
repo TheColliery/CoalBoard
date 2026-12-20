@@ -66,6 +66,27 @@ test('62b2 cell 1: a project ask with no user key: the prompt line says this pro
   assert.ok(p.out.includes(PROJECT_ASK_NOTE), 'the project-ask note is on the line');
 });
 
+// 62b3 LOW-5: when the user's own file also says ask, answer (2) still needs that ask gone, and the note says so.
+const PROJECT_ASK_NOTE_USER_ASK = ' Note: this project file says ask, so you are asked every time here; answers (2) and (3) take effect only once that ask is gone, and your own file says ask too, so answer (2) also needs that ask gone.';
+test('62b3 cell 1: a project ask and your own ask: the prompt line and the session line both say your own ask also blocks answer (2)', (t) => {
+  const sb = sandbox(t);
+  writeProject(sb, { fableConsent: 'ask' });
+  writeUser(sb, { fableConsent: 'ask' });
+  const p = run(prompt('hello'), sb);
+  assert.match(p.out, /^\[CoalBoard\] fable: ASK \(decided now: this project file says ask\)/);
+  assert.ok(p.out.endsWith(PROJECT_ASK_NOTE_USER_ASK), 'the prompt line ends with the user clause');
+  const s = run({ hook_event_name: 'SessionStart' }, sb);
+  assert.ok(s.out.endsWith(PROJECT_ASK_NOTE_USER_ASK), 'the session line ends with the user clause');
+});
+
+test('62b3 cell 2: a project ask with no user key: the line ends at the project-ask note, with no user clause', (t) => {
+  const sb = sandbox(t);
+  writeProject(sb, { fableConsent: 'ask' });
+  const p = run(prompt('hello'), sb);
+  assert.ok(p.out.endsWith(PROJECT_ASK_NOTE), 'the line ends with the project-ask note');
+  assert.equal(p.out.includes('your own file says ask too'), false, 'no user clause without the user ask');
+});
+
 test('62b2 cell 2: a project ask, the user\'s own always, and a store record for the folder: still ASK, with the project-ask note', (t) => {
   const sb = sandbox(t);
   writeProject(sb, { fableConsent: 'ask' });
