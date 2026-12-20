@@ -2,6 +2,16 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
+## [3.0.1] - 2026-12-21
+
+Under `auto`, the session hook asks first when a project file raises a board setting, and it reads at most 1 MiB of each config file.
+
+### Security
+- Under your own `coalboardMode: auto`, the session hook prints its ASK FIRST line when the project config sets `rigor`, `qaStrictness`, `adversaryLens`, `contestedRound`, `tier2Verify`, `observerOnMaxStakes`, `consensusThreshold` or `lenses` above your own value (your global value, or the default where you set none), sets `lensTiers`, `rigorLensTiers` or `verifyGates` to any value that is not equal to yours, or sets one of these keys, or one of the four size keys, to a value the hook cannot read. It also asks first when it finds a project config it cannot use (too large, unreadable, a directory, replaced while it was read, or not a JSON object), and the line names the file and the reason. The four size keys and a project-added trigger ask as before. The hook decides the line; that the agent follows it is prose, and no code guards the convene.
+
+### Fixed
+- The session hook reads at most 1 MiB of each config file, your own and the project's. A file over that is skipped with an UNREADABLE line naming `too large`, and nothing from it is used. Measured on the maintainer's machine (Windows, 3 rounds a side, 2026-12-20), the real hook with a 2 MiB project config and a 100,002-character prompt: median 136 ms with the cap, against 194 ms reading the file whole.
+
 ## [3.0.0] - 2026-12-20
 
 A project file can no longer switch the Fable question to always.
