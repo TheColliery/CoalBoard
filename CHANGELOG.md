@@ -2,6 +2,16 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
+## [3.0.1] - 2026-12-21
+
+Under `auto`, the session hook asks first on every prompt when a project file raises a board setting, and it reads at most 1 MiB of each config file.
+
+### Security
+- Under your own `coalboardMode: auto`, the session hook prints its ASK FIRST line on every prompt and at session start when the project config raises a board setting over your own value (your global value, or the default where you set none): `maxRounds`, `maxConcurrentSubagents`, `subagentTimeoutSeconds`, `fuzzTimeboxSeconds`, `consensusThreshold`, `rigor`, `qaStrictness`, `adversaryLens`, `contestedRound`, `tier2Verify`, `observerOnMaxStakes` or `lenses` set above yours; `lensTiers`, `rigorLensTiers` or `verifyGates` set to any value that is not equal to yours; or any of these keys set to a value the hook cannot read (for the four on/off keys, an unreadable value counts as on, so it asks only when your own value is off). It does the same when it finds a project config it cannot use (too large, unreadable, a directory, malformed JSON, not a JSON object, replaced while it was read, or resolving outside its folder), and the line names the file and the reason. A project-added trigger asks on the prompt where it fires. The hook decides the line whenever it runs; that the agent follows it is prose, and no code guards the convene. When the hook does not run, times out or fails, it prints nothing.
+
+### Fixed
+- The session hook reads at most 1 MiB of each config file, your own and the project's. A file over that is skipped with an UNREADABLE line naming `too large`, and nothing from it is used. Measured on the maintainer's machine (Windows, 3 rounds a side, 2026-12-20), the real hook with a 2 MiB project config and a 100,002-character prompt: median 136 ms with the cap, against 194 ms reading the file whole.
+
 ## [3.0.0] - 2026-12-20
 
 A project file can no longer switch the Fable question to always.
