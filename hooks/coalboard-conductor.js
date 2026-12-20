@@ -126,8 +126,7 @@ function parseConfig(text) {
 // 6a5cbda: MAX_CONFIG_BYTES and readBounded): the buffer is the cap plus one byte, so a file that grows after its size check is refused too. The caller
 // refuses an over-cap file with the reason 'too large', which SessionStart prints as an UNREADABLE line; nothing from the file is used.
 // Measured on this box (Windows, 3 rounds, 2026-12-20): a 2 MiB project config with a 100,002-character prompt, the real hook, median 194 ms on the
-// code before this bound and 136 ms after it. The new code prints the fable line in all three rounds; the old code read the whole file, honoured its
-// coalboardMode off, and printed no fable line.
+// code before this bound and 136 ms after it.
 const MAX_CONFIG_BYTES = 1024 * 1024;
 // Reads an open config, never past the bound: returns the text, or null when the file is over the cap.
 function readCappedUtf8(fd) {
@@ -533,6 +532,9 @@ function autoAskNote(cfg, projectCfg, globalCfg, proj, prompt) {
   if (projectAddedHits(prompt, projectCfg)) reasons.push('a project-added trigger (criticalPaths, criticalImports or criticalKeywords) fired');
   const raised = raisedKeys(globalCfg, projectCfg);
   if (raised.length) reasons.push(`the project config raises ${raised.join(', ')} past the global value or the default, or sets a value this hook cannot read`);
+  // 63b2 (F1): a project file the hook found but did not use (any non-null read reason) is a condition it cannot prove safe, so it asks. An absent file has
+  // reason null and never asks this way; the user's own file is not read here.
+  if (proj.file && proj.projectReason) reasons.push(`the project config ${oneLine(proj.file)} was found but not read (${oneLine(proj.projectReason)})`);
   if (!reasons.length) return '';
   const file = oneLine(proj.file || '');
   return ` ASK FIRST, never auto-convene: coalboardMode is auto and ${reasons.join(', and ')} (the bill names the project config ${file}). Ask the user before any board run.`;
