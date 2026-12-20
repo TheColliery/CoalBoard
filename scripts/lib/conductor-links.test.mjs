@@ -312,6 +312,15 @@ for (const [label, rel] of [['source', ['skills', 'coalboard']], ['dist', ['plug
   });
 }
 
+// 62b4 CR-6: SKILL.md's on-disk ledger names no project-config write. The board writes nothing into any project config; `configure` is the user's own run.
+for (const [label, rel] of [['source', ['skills', 'coalboard']], ['dist', ['plugin', 'skills', 'coalboard']]]) {
+  test(`62b4 CR-6 (${label}): SKILL.md's ledger names no project-config write and no config key above it`, () => {
+    const body = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', ...rel, 'SKILL.md'), 'utf8');
+    assert.doesNotMatch(body, /the one config key above|project-config write/, 'SKILL.md still names a project-config write');
+    assert.ok(body.includes('the board writes NOTHING into any project config'), 'the no-project-write sentence is missing');
+  });
+}
+
 // ---- the prose half (SKILL.md's on-disk ledger): a MITIGATION the agent follows, anchored so deletion or drift fails loud.
 // An anchor catches deletion and reword, never reversal (verify.mjs / clamp-prose style); the rule's strength is prose, not a guarantee.
 for (const [label, rel] of [['source', ['skills', 'coalboard', 'SKILL.md']], ['dist', ['plugin', 'skills', 'coalboard', 'SKILL.md']]]) {

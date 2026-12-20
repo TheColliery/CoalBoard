@@ -19,6 +19,26 @@ const realFiles = () => [
 const schemaEnums = Object.fromEntries(CONFIG_SCHEMA.filter((s) => s.type === 'enum').map((s) => [s.key, s.values]));
 const conductor = read(path.join(root, 'hooks', 'coalboard-conductor.js'));
 const run = (files = realFiles(), clampedKeys = hookClampedKeys(conductor), clampedDefaults = hookClampedDefaults(conductor), clampedOrders = hookClampedOrders(conductor)) => checkClampProse({ files, schemaEnums, clampedKeys, clampedDefaults, clampedOrders });
+// 62b4 CR-9: with no decided fable line in view, the ask offers only (1) this once and (4) no, and says why. It must never offer answer (2) or (3)
+// there (a stored "always" is not read at the next prompt without the hook). The four answers, in order, stay where the hook's line is in view.
+const NO_DECIDED_SENTENCE = /With no decided line in view[^.]*\./;
+const FOUR_ANSWERS_IN_VIEW = /ASK → ONE question with four options, in this order: \(1\) this once, nothing stored \(recommended\); \(2\) always in this project, meaning this folder; \(3\) always in every project, including repositories you clone later \(real money each time\); \(4\) no\./;
+export const noDecidedProblems = (skill, steps) => {
+  const out = [];
+  for (const [label, text] of [['SKILL.md GATE 2', skill], ['steps.md Step 1', steps]]) {
+    const m = text.match(NO_DECIDED_SENTENCE);
+    if (!m) { out.push(`${label}: no "With no decided line in view" sentence`); continue; }
+    if (!/\(1\) this once/.test(m[0]) || !/\(4\) no/.test(m[0])) out.push(`${label}: the sentence does not offer (1) this once and (4) no`);
+    if (/\(2\)|\(3\)|always in (this project|every project)/.test(m[0])) out.push(`${label}: the sentence offers answer (2) or (3)`);
+  }
+  if (!FOUR_ANSWERS_IN_VIEW.test(steps)) out.push('steps.md: the hook-line case no longer lists the four answers, in order');
+  if (!steps.includes("Where the hook's line is in view, the four answers stand as written.")) out.push("steps.md: the sentence that keeps the four answers where the hook's line is in view is missing");
+  return out;
+};
+test('62b4 CR-9: with no decided fable line the ask offers only (1) this once and (4) no, in steps.md and SKILL.md GATE 2; the four answers stand where the hook line is in view', () => {
+  assert.deepEqual(noDecidedProblems(read(path.join(skillDir, 'SKILL.md')), read(path.join(skillDir, 'references', 'steps.md'))), []);
+});
+
 // 28b: an anchor sits in whichever LOAD-SET file holds it now (SKILL.md, references/steps.md, references/rails.md). It must match exactly once across the
 // load set, and the test proves the same failure wherever the text lives.
 const SKILL = 'skills/coalboard/SKILL.md';
