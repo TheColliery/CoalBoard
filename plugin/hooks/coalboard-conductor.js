@@ -453,24 +453,65 @@ function mergeThresholds(out, global, project) {
   return out;
 }
 
-// T-35a-5 (class 4 (d)): the numeric board-size keys. A project value above the global value, or above the factory default when the global is absent,
-// is a RAISE; under a merged auto it turns the run into an ask. The defaults are mirrored from config-schema.mjs (zero-dep, not shipped, Phoenix #2).
-// The non-numeric size keys (lenses, rigor, tier2Verify, ...) are read by the agent only, so they are prose in steps.md Step 0, never here.
-const SIZE_KEYS = {
-  maxRounds: { min: 1, max: 5, default: 1 },
-  maxConcurrentSubagents: { min: 1, max: 16, default: 4 },
-  subagentTimeoutSeconds: { min: 5, max: 3600, default: 150 },
-  fuzzTimeboxSeconds: { min: 5, max: 3600, default: 60 },
+// 63b1 (and T-35a-5 (class 4 (d)) for the four size keys): the board keys a project file may RAISE under a merged auto. A raise is a value above the
+// user's own value (the user's global value, or the schema default where the global is absent or unreadable). The defaults are mirrored from
+// config-schema.mjs (zero-dep, not shipped, Phoenix #2). An UNREADABLE project value counts as a raise, because the merge does not validate these keys
+// and the agent reads the raw value (rigor 'NASA', consensusThreshold 150, a boolean given as a string). A boolean key reads a non-boolean project value
+// as true. The three trigger lists are asked by projectAddedHits, not listed here. The decision is the hook's; the agent obeying the ASK FIRST line is
+// prose (hooks-safety section 9, the MITIGATION paragraph).
+const RAISE_RULES = {
+  maxRounds: { int: { min: 1, max: 5 }, default: 1 },
+  maxConcurrentSubagents: { int: { min: 1, max: 16 }, default: 4 },
+  subagentTimeoutSeconds: { int: { min: 5, max: 3600 }, default: 150 },
+  fuzzTimeboxSeconds: { int: { min: 5, max: 3600 }, default: 60 },
+  consensusThreshold: { int: { min: 0, max: 100 }, default: 80 },
+  rigor: { rank: ['relaxed', 'standard', 'high', 'nasa'], default: 'standard' },
+  qaStrictness: { rank: ['off', 'standard', 'strict'], default: 'standard' },
+  adversaryLens: { bool: true, default: false },
+  contestedRound: { bool: true, default: false },
+  tier2Verify: { bool: true, default: false },
+  observerOnMaxStakes: { bool: true, default: false },
+  lensTiers: { whole: true },
+  rigorLensTiers: { whole: true },
+  verifyGates: { whole: true },
+  lenses: { set: ['data', 'truth', 'feeling'] },
 };
-function raisedSizeKeys(globalCfg, projectCfg) {
-  const raised = [];
-  for (const [key, spec] of Object.entries(SIZE_KEYS)) {
-    const p = validInt(projectCfg[key], spec);
-    if (p === null) continue;
-    const g = validInt(globalCfg[key], spec);
-    if (p > (g !== null ? g : spec.default)) raised.push(key);
+// Deep equality over the JSON values a config holds: key order never matters; a value that is not there equals nothing.
+function sameValue(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && sameValue(a[k], b[k]));
+}
+// Does the project value p (undefined = the project file does not set the key) RAISE the key over the user's own value g?
+function isRaised(rule, g, p) {
+  if (p === undefined) return false;
+  if (rule.int) {
+    const gv = validInt(g, rule.int);
+    const base = gv !== null ? gv : rule.default;
+    const pv = validInt(p, rule.int);
+    return pv === null || pv > base;
   }
-  return raised;
+  if (rule.rank) {
+    const base = rule.rank.indexOf(rule.rank.includes(g) ? g : rule.default);
+    const pv = typeof p === 'string' ? rule.rank.indexOf(p) : -1;
+    return pv === -1 || pv > base;
+  }
+  if (rule.bool) {
+    const base = typeof g === 'boolean' ? g : rule.default;
+    const pv = typeof p === 'boolean' ? p : true;
+    return pv === true && base !== true;
+  }
+  if (rule.whole) return !sameValue(p, g);
+  if (rule.set) {
+    if (!Array.isArray(p)) return true;
+    const base = Array.isArray(g) && g.every((x) => rule.set.includes(x)) ? g : rule.set;
+    return p.some((x) => !base.includes(x));
+  }
+  return false;
+}
+function raisedKeys(globalCfg, projectCfg) {
+  return Object.keys(RAISE_RULES).filter((key) => isRaised(RAISE_RULES[key], globalCfg[key], projectCfg[key]));
 }
 
 // T-35a-4: does the prompt hit a seed the PROJECT added (an entry that is not a factory default)? The merged list cannot say where an entry came from.
@@ -483,14 +524,15 @@ function projectAddedHits(prompt, projectCfg) {
     + matched(prompt, added('criticalKeywords', D_KEYWORDS)).length > 0;
 }
 
-// T-35a-4 / T-35a-5: under the MERGED coalboardMode auto, a project-added trigger or a raised project size key turns the run into an ask. The hook decides
-// the condition and emits the decided sentence; that an agent obeys it is prose (hooks-safety section 9, the MITIGATION paragraph). The bill names the file.
+// T-35a-4 / T-35a-5 / 63b1: under the MERGED coalboardMode auto, a project-added trigger or a project key in RAISE_RULES that raises the board turns the
+// run into an ask. The hook decides the condition and emits the decided sentence; that an agent obeys it is prose (hooks-safety section 9, the MITIGATION
+// paragraph). The bill names the file.
 function autoAskNote(cfg, projectCfg, globalCfg, proj, prompt) {
   if (cfg.coalboardMode !== 'auto') return '';
   const reasons = [];
   if (projectAddedHits(prompt, projectCfg)) reasons.push('a project-added trigger (criticalPaths, criticalImports or criticalKeywords) fired');
-  const raised = raisedSizeKeys(globalCfg, projectCfg);
-  if (raised.length) reasons.push(`the project config raises ${raised.join(', ')} past the global value or the default`);
+  const raised = raisedKeys(globalCfg, projectCfg);
+  if (raised.length) reasons.push(`the project config raises ${raised.join(', ')} past the global value or the default, or sets a value this hook cannot read`);
   if (!reasons.length) return '';
   const file = oneLine(proj.file || '');
   return ` ASK FIRST, never auto-convene: coalboardMode is auto and ${reasons.join(', and ')} (the bill names the project config ${file}). Ask the user before any board run.`;

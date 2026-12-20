@@ -17,15 +17,18 @@ const HOOK = path.join(ROOM, 'hooks', 'coalboard-conductor.js');
 const CLAMPED = ['coalboardMode', 'updateMode', 'triggerConfidence', 'triggerGradeFloor', 'fableConsent'];
 // TEXT: the agent reads the key and the rule is written as prose. applyConsent is lowered-only; the three paths are global-only.
 const TEXT = ['applyConsent', 'sastCommand', 'formalCommand', 'stagingDir'];
-// RESIDUE: a project file may raise the key; the chief's decision on 62b1 is pending. Each is named here so the gap is on the record.
-const RESIDUE = ['rigor', 'lensTiers', 'rigorLensTiers', 'lenses', 'adversaryLens', 'contestedRound', 'tier2Verify', 'observerOnMaxStakes',
+// ASKED (63b1): a project file may RAISE the key under a merged auto, and the hook then prints ASK FIRST naming it. The three trigger lists are asked
+// by projectAddedHits; the other fourteen keys are the hook's RAISE_RULES table, which the test below reads from the hook's source.
+const ASKED = ['rigor', 'lensTiers', 'rigorLensTiers', 'lenses', 'adversaryLens', 'contestedRound', 'tier2Verify', 'observerOnMaxStakes',
   'consensusThreshold', 'maxRounds', 'maxConcurrentSubagents', 'subagentTimeoutSeconds', 'fuzzTimeboxSeconds', 'verifyGates', 'qaStrictness',
-  'criticalPaths', 'criticalImports', 'criticalKeywords', 'updateCheckDays'];
+  'criticalPaths', 'criticalImports', 'criticalKeywords'];
+const TRIGGER_LISTS = ['criticalPaths', 'criticalImports', 'criticalKeywords'];
 // EXEMPT: the project may set it freely; the reason is stated per key.
 const EXEMPT = {
   excludePaths: 'a list of paths to leave out of the scan; a project may add to it, and the scan is the user\'s own benefit',
   diversifyModels: 'a display choice for the lens models; no spend and no outward action',
   language: 'the language of the board\'s prose; no gate reads it',
+  updateCheckDays: 'how often the update check runs, not a board setting: its spend is gated by updateMode, which is clamped',
 };
 
 // The keys the conductor reads: the names read off the three config objects it holds (cfg, projectCfg, globalCfg).
@@ -40,7 +43,7 @@ function classOf(key) {
   const hits = [];
   if (CLAMPED.includes(key)) hits.push('CLAMPED');
   if (TEXT.includes(key)) hits.push('TEXT');
-  if (RESIDUE.includes(key)) hits.push('RESIDUE');
+  if (ASKED.includes(key)) hits.push('ASKED');
   if (Object.prototype.hasOwnProperty.call(EXEMPT, key)) hits.push('EXEMPT');
   return hits;
 }
@@ -65,9 +68,24 @@ test('every key the conductor reads is classed in exactly one table', () => {
 
 test('no table names a key that the schema does not have', () => {
   const schema = new Set(CONFIG_SCHEMA.map((s) => s.key));
-  const named = [...CLAMPED, ...TEXT, ...RESIDUE, ...Object.keys(EXEMPT)];
+  const named = [...CLAMPED, ...TEXT, ...ASKED, ...Object.keys(EXEMPT)];
   const stray = named.filter((k) => !schema.has(k));
   assert.deepEqual(stray, [], 'each table key is a schema key');
+});
+
+// 63b1: the hook's raise-key list is read from its own RAISE_RULES table (the hook exports nothing), and it must equal the ASKED keys that are
+// not trigger lists, because the trigger lists are asked by projectAddedHits. A key added to either side without the other turns this red.
+function hookRaiseKeys() {
+  const src = fs.readFileSync(HOOK, 'utf8');
+  const start = src.indexOf('const RAISE_RULES = {');
+  assert.ok(start >= 0, 'the hook declares const RAISE_RULES = {');
+  const block = src.slice(start, src.indexOf('\n};', start));
+  return [...block.matchAll(/^  ([A-Za-z][A-Za-z0-9]*): \{/gm)].map((m) => m[1]);
+}
+
+test('the hook raises ASK FIRST for exactly the ASKED keys that are not trigger lists (its RAISE_RULES, read from source)', () => {
+  const expected = ASKED.filter((k) => !TRIGGER_LISTS.includes(k)).sort();
+  assert.deepEqual(hookRaiseKeys().slice().sort(), expected);
 });
 
 // --- the CLAMPED spawn check: the hook is run hermetically in a sandbox whose HOME is a real ancestor of the project folder ---------
