@@ -330,18 +330,44 @@ function witnessChildEnv() {
   return env;
 }
 
-// 63b6 (ITEM 211): the code-span regex in renderInline backtracks for seconds on one long backtick run (CoalHearth measured 2048 backticks at
-// 1.97 s and 4096 killed at 12 s). The child gets a 5 s clock and a 256 MB heap cap; finishing inside it is the proof.
-test('renderInline and anchorsFor finish on a 4096-backtick heading inside 5 s (63b6 red first)', () => {
-  const child = [
+// 63b8 T-63b7-6: one child with the witness heap cap and env; its wall time, or a kill. A kill is never a number.
+function timedChild(src, deadlineMs) {
+  const t0 = process.hrtime.bigint();
+  const r = spawnSync(process.execPath, ['--max-old-space-size=256', '--input-type=module', '-e', src], { encoding: 'utf8', env: witnessChildEnv(), timeout: deadlineMs, killSignal: 'SIGKILL' });
+  return { ms: Number(process.hrtime.bigint() - t0) / 1e6, killed: r.signal !== null, status: r.status, out: String(r.stdout || '') + String(r.stderr || '') };
+}
+// 63b8 T-63b7-6: three rounds of the baseline, then three of the attack; the medians are compared. A total wall clock belongs to the runner
+// (hooks-safety.md section 2), so the claim is this ratio against the same run's own baseline. The deadline only catches a hang: a killed child
+// fails at once with a hang, and its time never enters the ratio.
+function assertRatio(srcOf, label, deadlineMs) {
+  const med3 = (a) => a.slice().sort((x, y) => x - y)[1];
+  const rounds = (mode) => {
+    const ms = [];
+    for (let r = 0; r < 3; r += 1) {
+      const c = timedChild(srcOf(mode), deadlineMs);
+      assert.equal(c.killed, false, `${label}: the ${mode} child was killed at the ${deadlineMs} ms deadline: a hang, not a speed figure`);
+      assert.equal(c.status, 0, c.out);
+      ms.push(c.ms);
+    }
+    return med3(ms);
+  };
+  const base = rounds('base');
+  const attack = rounds('attack');
+  const ratio = attack / base;
+  assert.ok(ratio < 10, `${label}: median attack ${attack.toFixed(0)} ms over median baseline ${base.toFixed(0)} ms = ${ratio.toFixed(2)}, must be under 10`);
+}
+
+// 63b6 (ITEM 211): the code-span regex in renderInline backtracks for seconds on one long backtick run (CoalHearth measured 4096 backticks killed
+// at 12 s). The attack is 4096 backticks; the baseline is plain prose of the same length.
+test('renderInline and anchorsFor: a 4096-backtick heading costs under 10x the same length of plain prose (63b6 red first, 63b8 ratio)', () => {
+  const src = (mode) => [
     'const m = await import(' + JSON.stringify(new URL('./link-check.mjs', import.meta.url).href) + ');',
     'const bt = String.fromCharCode(96);',
-    'm.renderInline(bt.repeat(4096) + "x");',
-    'm.anchorsFor("# " + bt.repeat(4096) + "x");',
+    mode === 'attack' ? 'const s = bt.repeat(4096) + "x";' : "const s = 'The quick brown fox jumps over the lazy dog. '.repeat(100).slice(0, 4097);",
+    'm.renderInline(s);',
+    'm.anchorsFor("# " + s);',
   ].join('\n');
-  const r = spawnSync(process.execPath, ['--max-old-space-size=256', '--input-type=module', '-e', child], { encoding: 'utf8', env: witnessChildEnv(), timeout: 5000, killSignal: 'SIGKILL' });
-  assert.equal(r.signal, null, 'killed by the 5 s clock: the code-span scan did not finish');
-  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assertRatio(src, '4096-backtick heading', 120000);
 });
 
 // 63b6: the regex the one-pass scan replaced, kept here as the reference. Its split must equal codeSpanParts on every input below, and
@@ -409,22 +435,24 @@ test('codeSpanParts equals the old regex split on 2000 seeded random strings up 
 });
 
 // 63b6 F1 (verdict.md, bounce 1): the scan is superlinear on the `asc` shape (runs of 1, 2, 3 ... backticks, each followed by `a`).
-// A document of 64 such headings of 60,000 characters, and one 4 MB such heading, must finish inside 15 s in a child with a 256 MB heap cap.
-// The 4 MB heading is over CODE_SPAN_SCAN_MAX and gets no code spans; the 60,000-character headings are under it and are scanned.
-// On d566132 the 4 MB heading alone ran past 120 s; the 15 s clock is still red there (63b6-cb-cs3, red15.out).
-test('anchorsFor finishes on 64 asc headings of 60,000 characters and one 4 MB asc heading inside 15 s (63b6 F1 red first)', () => {
-  const child = [
-    'const m = await import(' + JSON.stringify(new URL('./link-check.mjs', import.meta.url).href) + ');',
-    'const bt = String.fromCharCode(96);',
-    "const asc = (n) => { let s = ''; for (let k = 1; s.length < n; k += 1) s += bt.repeat(k) + 'a'; return s.slice(0, n); };",
-    'const lines = [];',
-    'for (let i = 0; i < 64; i += 1) lines.push("# " + asc(60000));',
-    'lines.push("# " + asc(4 * 1024 * 1024));',
-    'm.anchorsFor(lines.join("\\n"));',
-  ].join('\n');
-  const r = spawnSync(process.execPath, ['--max-old-space-size=256', '--input-type=module', '-e', child], { encoding: 'utf8', env: witnessChildEnv(), timeout: 15000, killSignal: 'SIGKILL' });
-  assert.equal(r.signal, null, 'killed by the 15 s clock: the asc witness did not finish');
-  assert.equal(r.status, 0, r.stdout + r.stderr);
+// 63b8 T-63b7-6: the witness is a RATIO, not a total clock: 64 headings of 60,000 characters and one 4 MB heading, in the asc attack and in plain
+// prose of the same sizes, 3 rounds each. On d566132 the 4 MB heading alone ran past 120 s, so that scan is killed here and fails at once.
+test('anchorsFor: 64 asc headings of 60,000 characters and one 4 MB asc heading cost under 10x the same sizes of plain prose (63b6 F1 red first, 63b8 ratio)', () => {
+  const src = (mode) => {
+    const mk = mode === 'attack'
+      ? "const mk = (n) => { let s = ''; for (let k = 1; s.length < n; k += 1) s += bt.repeat(k) + 'a'; return s.slice(0, n); };"
+      : "const mk = (n) => 'The quick brown fox jumps over the lazy dog. '.repeat(Math.ceil(n / 45)).slice(0, n);";
+    return [
+      'const m = await import(' + JSON.stringify(new URL('./link-check.mjs', import.meta.url).href) + ');',
+      'const bt = String.fromCharCode(96);',
+      mk,
+      'const lines = [];',
+      'for (let i = 0; i < 64; i += 1) lines.push("# " + mk(60000));',
+      'lines.push("# " + mk(4 * 1024 * 1024));',
+      'm.anchorsFor(lines.join("\\n"));',
+    ].join('\n');
+  };
+  assertRatio(src, 'asc headings', 120000);
 });
 
 // 63b6 F1 (b): the bound. At exactly CODE_SPAN_SCAN_MAX characters the span is still scanned and agrees with the old regex; one character
