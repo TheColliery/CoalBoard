@@ -164,3 +164,31 @@ for (const row of SLOT_ROWS) {
     assert.equal(got, row.slots, `${row.claim}: expected ${row.slots} slot(s), the gate reported ${got} for ${JSON.stringify(row.text)}`);
   });
 }
+
+// 63b7 s4 (R1): a prompt, an assignment, a prefix word, a pipe or a separator before the runner: each is still a command, inline and fenced.
+const R1_LINES = ['FOO=1 node x <value>', 'sudo node x <value>', 'env node x <value>', '$ node x <value>', 'echo a | node x <value>', 'true; node x <value>', 'time node x <value>', '& node x <value>'];
+for (const line of R1_LINES) {
+  test(`shell-slot gate (R1): "${line}" is one slot, inline`, () => {
+    assert.equal(findShellSlots('`' + line + '`\n').length, 1, line);
+  });
+  test(`shell-slot gate (R1): "${line}" is one slot, in a fence`, () => {
+    assert.equal(findShellSlots('```\n' + line + '\n```\n').length, 1, line);
+  });
+}
+test('shell-slot gate (R1 control): echo node <value> is not a command', () => {
+  assert.equal(findShellSlots('`echo node <value>`\n').length, 0);
+});
+
+// 63b7 s4 (R2): a fence opener or closer takes at most three spaces of indent; a deeper line is content. A list item's marker is container indent.
+test('shell-slot gate (R2 N1): an indented line of three backticks is content, not a fence opener', () => {
+  assert.equal(findShellSlots('Paragraph.\n\n    ```\n\nThen `node x <value>`.\n').length, 1);
+});
+test('shell-slot gate (R2 N2): an indented line of three backticks inside a fence does not close it', () => {
+  assert.equal(findShellSlots('```\n    ```\nnode x <value>\n```\n').length, 1);
+});
+test('shell-slot gate (R2 N3): a fence opened on a list item line is read', () => {
+  assert.equal(findShellSlots('- ```\n  node x <value>\n  ```\n').length, 1);
+});
+test('shell-slot gate (R2 N4 control): a numbered list item with an inline span stays one slot', () => {
+  assert.equal(findShellSlots('1. Run `node x <value>`\n').length, 1);
+});
