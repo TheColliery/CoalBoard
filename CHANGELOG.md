@@ -2,7 +2,7 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
-## [Unreleased]
+## [3.0.2] - 2026-12-22
 
 The skill's GATE 3 rule and the session-start line now name the one exception that the other texts already named.
 
