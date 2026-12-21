@@ -2,6 +2,13 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
+## [Unreleased]
+
+The skill's GATE 3 rule and the session-start line now name the one exception that the other texts already named.
+
+### Fixed
+- The skill's P2 rule and the session-start line now name the one GATE 3 exception that the other texts already named: a GLOBAL `applyConsent: false`, or a GLOBAL `rigor: relaxed` with no GLOBAL `applyConsent` key, with no project `applyConsent: true`. Behaviour is unchanged. A test now fails when a text states the GATE 3 hold without that exception.
+
 ## [3.0.1] - 2026-12-21
 
 Under `auto`, the session hook asks first on every prompt when a project file raises a board setting, and it reads at most 1 MiB of each config file.
