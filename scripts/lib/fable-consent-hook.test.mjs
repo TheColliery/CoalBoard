@@ -219,19 +219,47 @@ test('62b7 point 3: the session text is byte-equal across every decision state, 
   }
 });
 
-// 62b7 point 5: the prompt hook prints its fable line within a bound a project config cannot push past. 200,000 entries in each project list and a 50,000-
-// character prompt, 3 rounds, the real hook; the bound (2000 ms, this box) is the wall time of the whole spawn, node startup included.
-test('62b7 point 5: a 200,000-entry project config does not hold the prompt hook past 2000 ms; the fable line is printed on each of 3 rounds', (t) => {
+// 62b7 point 5 (T-63b6-1): the project list bound (PROJECT_LIST_MAX = 500) is proved by the entries it matches, never by a clock. A total
+// wall time is the runner's own speed (hooks-safety.md section 2), and the 200,000-entry file this test used to build was read and parsed whole before
+// the bound ran, so the old 2000 ms clock measured JSON.parse. A slow Windows Node 22 CI run (50683100980) crossed the clock with the bound intact.
+test('62b7 point 5: a project criticalKeywords entry past index 500 is not matched; the same word at index 100 is', (t) => {
   const sb = sandbox(t);
-  const entries = (tag) => Array.from({ length: 200000 }, (_, i) => `${tag}-entry-${i}-${'z'.repeat(20)}`);
-  writeProject(sb, { criticalKeywords: entries('kw'), criticalPaths: entries('pa'), criticalImports: entries('im') });
-  const text = 'The quick brown fox jumps over the lazy dog. '.repeat(1137).slice(0, 50000);
-  for (let r = 1; r <= 3; r += 1) {
-    const t0 = Date.now();
+  const kw = Array.from({ length: 700 }, (_, i) => `zzq${i}`);
+  kw[600] = 'lazyfoxwitness';
+  writeProject(sb, { criticalKeywords: kw });
+  const past = run(prompt('please review the lazyfoxwitness now'), sb);
+  assert.equal(past.status, 0, 'the hook exits 0');
+  assert.ok(!past.out.includes('CRITICAL signal'), 'the entry at index 600 is past the 500 bound, so it matches nothing');
+  kw[600] = 'zzq600';
+  kw[100] = 'lazyfoxwitness';
+  writeProject(sb, { criticalKeywords: kw });
+  const near = run(prompt('please review the lazyfoxwitness now'), sb);
+  assert.equal(near.status, 0, 'the hook exits 0');
+  assert.ok(near.out.includes('CRITICAL signal (keyword:'), 'the same word at index 100 is inside the bound and matches');
+});
+
+// 62b7 point 5 (T-63b6-1): the same hook, the same 100,000-character prompt, the same box, a RATIO of the big config's median to the baseline's median,
+// never a total. Why a ratio: a total wall clock is the runner's (hooks-safety.md section 2). Why 10: measured 2026-12-21 at about 2.5 to 2.8 bounded and
+// about 27.7 with the bound removed, so 10 sits about 3.7x over the bounded ratio (a runner slow for both runs stays green) and about 2.8x under the
+// unbounded one (a removed bound goes red).
+test('62b7 point 5: a 3 x 34,000-entry project config (under the 1 MiB cap) costs the prompt hook under 10x a baseline run with {}', (t) => {
+  const sb = sandbox(t);
+  const text = 'The quick brown fox jumps over the lazy dog. '.repeat(2300).slice(0, 100000);
+  const med = (a) => a.slice().sort((x, y) => x - y)[1];
+  const timeThree = () => [0, 1, 2].map(() => {
+    const t0 = process.hrtime.bigint();
     const p = run(prompt(text), sb);
-    const ms = Date.now() - t0;
-    assert.equal(p.status, 0, `round ${r}: the hook exits 0`);
-    assert.ok(p.out.includes('[CoalBoard] fable:'), `round ${r}: the fable line is printed`);
-    assert.ok(ms < 2000, `round ${r}: the whole run took ${ms} ms, over the 2000 ms bound`);
-  }
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    assert.equal(p.status, 0, 'the hook exits 0');
+    return ms;
+  });
+  writeProject(sb, {});
+  const baseline = timeThree();
+  const entries = (tag) => Array.from({ length: 34000 }, (_, i) => `${tag}${i}`);
+  writeProject(sb, { criticalKeywords: entries('k'), criticalPaths: entries('p'), criticalImports: entries('m') });
+  const bytes = fs.statSync(path.join(sb.proj, '.claude', 'coal', 'coalboard.json')).size;
+  assert.ok(bytes < 1048576, `the project config is ${bytes} bytes, which must be under the 1 MiB cap so the bound is what is measured`);
+  const big = timeThree();
+  const ratio = med(big) / med(baseline);
+  assert.ok(ratio < 10, `ratio ${ratio.toFixed(2)}: big median ${med(big).toFixed(0)} ms over baseline median ${med(baseline).toFixed(0)} ms, must be under 10`);
 });
