@@ -5,6 +5,8 @@
 // Phoenix-pure, deterministic. Conservative: over-redact rather than leak.
 // NOT a vault — a defense-in-depth filter on outbound text; it never guarantees a
 // secret is caught, so the staging sandbox + read-only workers remain the real boundary.
+// Named limits, not promises (63b7, deferred): a YAML block value written on the line after its key is not redacted (T-63b7-1); a value
+// broken across lines is not redacted (T-63b7-2).
 
 const PATTERNS = [
   // PEM private keys (whole block)
