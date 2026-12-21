@@ -146,3 +146,49 @@ test('no shipped skill, command, agent or plugin README puts a value slot on a s
   for (const f of files) for (const h of findShellSlots(fs.readFileSync(f, 'utf8'))) hits.push(`${path.relative(ROOT, f)}:${h.line} ${h.span}`);
   assert.deepEqual(hits, []);
 });
+
+// 63b7 part B (claims G1 to G5): ONE table of the shapes the gate must read, iterated below. Each row is a made-up command with a value slot, and
+// the count of slots the gate must report. A row whose count is 0 is a shape the gate must NOT report (a comment).
+const SLOT_ROWS = [
+  { claim: 'G1 a fence indented four spaces in a list item', text: '1. step\n\n    ```\n    node run.mjs <value>\n    ```\n', slots: 1 },
+  { claim: 'G2 a fence inside a blockquote', text: '> ```\n> node run.mjs <value>\n> ```\n', slots: 1 },
+  { claim: 'G3 a runner named by a POSIX path', text: '`/usr/bin/node run.mjs <value>`\n', slots: 1 },
+  { claim: 'G3 a runner named by a relative path', text: '`./node run.mjs <value>`\n', slots: 1 },
+  { claim: 'G3 a runner named by a Windows path to node.exe', text: '`C:\\Program Files\\nodejs\\node.exe run.mjs <value>`\n', slots: 1 },
+  { claim: 'G4 a double-backtick span holding a single-backtick slot', text: '``node run.mjs `<value>` ``\n', slots: 1 },
+  { claim: 'G5 a # comment line is not a command', text: '```\n# node run.mjs <value>\n```\n', slots: 0 },
+];
+for (const row of SLOT_ROWS) {
+  test(`shell-slot gate: ${row.claim}`, () => {
+    const got = findShellSlots(row.text).length;
+    assert.equal(got, row.slots, `${row.claim}: expected ${row.slots} slot(s), the gate reported ${got} for ${JSON.stringify(row.text)}`);
+  });
+}
+
+// 63b7 s4 (R1): a prompt, an assignment, a prefix word, a pipe or a separator before the runner: each is still a command, inline and fenced.
+const R1_LINES = ['FOO=1 node x <value>', 'sudo node x <value>', 'env node x <value>', '$ node x <value>', 'echo a | node x <value>', 'true; node x <value>', 'time node x <value>', '& node x <value>'];
+for (const line of R1_LINES) {
+  test(`shell-slot gate (R1): "${line}" is one slot, inline`, () => {
+    assert.equal(findShellSlots('`' + line + '`\n').length, 1, line);
+  });
+  test(`shell-slot gate (R1): "${line}" is one slot, in a fence`, () => {
+    assert.equal(findShellSlots('```\n' + line + '\n```\n').length, 1, line);
+  });
+}
+test('shell-slot gate (R1 control): echo node <value> is not a command', () => {
+  assert.equal(findShellSlots('`echo node <value>`\n').length, 0);
+});
+
+// 63b7 s4 (R2): a fence opener or closer takes at most three spaces of indent; a deeper line is content. A list item's marker is container indent.
+test('shell-slot gate (R2 N1): an indented line of three backticks is content, not a fence opener', () => {
+  assert.equal(findShellSlots('Paragraph.\n\n    ```\n\nThen `node x <value>`.\n').length, 1);
+});
+test('shell-slot gate (R2 N2): an indented line of three backticks inside a fence does not close it', () => {
+  assert.equal(findShellSlots('```\n    ```\nnode x <value>\n```\n').length, 1);
+});
+test('shell-slot gate (R2 N3): a fence opened on a list item line is read', () => {
+  assert.equal(findShellSlots('- ```\n  node x <value>\n  ```\n').length, 1);
+});
+test('shell-slot gate (R2 N4 control): a numbered list item with an inline span stays one slot', () => {
+  assert.equal(findShellSlots('1. Run `node x <value>`\n').length, 1);
+});
