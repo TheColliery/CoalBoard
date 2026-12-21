@@ -39,14 +39,9 @@ const PATTERNS = [
   [/\bSG\.[A-Za-z0-9_-]{22,}\.[A-Za-z0-9_-]{43,}\b/g, '[REDACTED:sendgrid-key]'],
   [/\bsq0atp-[A-Za-z0-9_-]{22,}\b/g, '[REDACTED:square-token]'],
   [/\b(AccountKey=)[^;\s]+/gi, '$1[REDACTED]'],
-  // A credential in a URL userinfo — redact the password. The password runs greedily
-  // over any non-whitespace up to the LAST '@' that ends the userinfo — the '@' followed by
-  // a host char OR end-of-string (`(@)(?=[^\s@]|$)`). So a password containing '/' (a
-  // path-shaped DB password, postgres://u:pa/ss@host) OR '@' (pass@word) is fully redacted,
-  // not truncated at the first '/' (the earlier `[^\s/]+` leaked a '/'-containing password
-  // verbatim). The single greedy run + a lookahead stay linear (no nested quantifier → no
-  // catastrophic backtracking).
-  [/(:\/\/[^\s:/@]+:)[^\s]+(@)(?=[^\s@]|$)/g, '$1[REDACTED]$2'],
+  // A credential in a URL userinfo: the password, read by redactUrlUserinfo (a linear scan, below). A regex here was quadratic on a
+  // run of `://u:` with no whitespace and no '@' (63b7 claim S7) and missed an empty username and JSON-escaped slashes (S1, S4).
+  [redactUrlUserinfo, null],
   // key=value / key: value for a sensitive name — keep the name, drop the value. Fixes
   // over a naive \bsecret\b: (1) a lookbehind + an underscore/hyphen-delimited prefix/suffix
   // so a keyword EMBEDDED in a compound name matches (AWS_SECRET_ACCESS_KEY=, DB_PASSWORD=);
@@ -60,13 +55,44 @@ const PATTERNS = [
   // The UNQUOTED branch is `[^\n]+`, not `[^\n"']+`: the old exclusion stopped at the first
   // quote, so scrub("PASSWORD=abc'def") left the suffix ('def) unredacted -- an embedded quote
   // is common in a real password, not an edge case. CodeRabbit PR 19 comment 4045387938.
-  [/(?<![A-Za-z0-9])((?:[A-Za-z][A-Za-z0-9]*[_-]){0,8}(?:authorization|bearer|client[_-]?secret|api[_-]?secret|api[_-]?key|access[_-]?key|access[_-]?token|refresh[_-]?token|oauth[_-]?token|id[_-]?token|token|secret|password|passwd|pwd|credentials?)(?:[_-][A-Za-z0-9]+){0,8})([^\S\n]*["']?[^\S\n]*[:=][^\S\n]*)(?:(?:bearer|basic|digest|token)[^\S\n]+)?(?:"[^"]*"|'[^']*'|[^\n]+)/gi, '$1$2[REDACTED]'],
+  // 63b7 S2/S3: a quoted value takes the JSON string grammar (an escaped quote inside is part of the value), with its single-quote twin;
+  // the key's closing quote may itself be escaped (JSON nested as a string), so the separator and the value's quotes accept `\"` as well.
+  [/(?<![A-Za-z0-9])((?:[A-Za-z][A-Za-z0-9]*[_-]){0,8}(?:authorization|bearer|client[_-]?secret|api[_-]?secret|api[_-]?key|access[_-]?key|access[_-]?token|refresh[_-]?token|oauth[_-]?token|id[_-]?token|token|secret|password|passwd|pwd|credentials?)(?:[_-][A-Za-z0-9]+){0,8})([^\S\n]*(?:\\?["'])?[^\S\n]*[:=][^\S\n]*)(?:(?:bearer|basic|digest|token)[^\S\n]+)?(?:\\?"(?:[^"\\\n]|\\.)*\\?"|\\?'(?:[^'\\\n]|\\.)*\\?'|[^\n]+)/gi, '$1$2[REDACTED]'],
 ];
+
+// 63b7 S1, S4, S6, S7: the URL userinfo promise as ONE linear scan. Each `://` (or its JSON-escaped form, with a backslash before each slash) opens one maximal non-whitespace run,
+// and each run is read once. Inside it the userinfo ':' is the first ':' (its user part holds no '/' and no '@'; an empty user is fine), and the
+// password ends at the LAST '@' in the run (lastIndexOf), so a password holding '@' or '/' is redacted whole. A run with no '@' after the ':' has
+// its rest redacted: that fails toward redaction on a value broken across the line (the part of S6 this row covers).
+function redactUrlUserinfo(text) {
+  const s = String(text);
+  let out = '';
+  let pos = 0;
+  let i = 0;
+  while (i < s.length) {
+    let open = 0;
+    if (s.startsWith('://', i)) open = 3;
+    else if (s.startsWith(':\\/\\/', i)) open = 5;
+    if (!open) { i += 1; continue; }
+    const start = i + open;
+    let end = start;
+    while (end < s.length && !/\s/.test(s[end])) end += 1;
+    const run = s.slice(start, end);
+    const colon = run.indexOf(':');
+    if (colon < 0 || /[/@]/.test(run.slice(0, colon))) { i = end; continue; }
+    const at = run.lastIndexOf('@');
+    const cut = at > colon ? at : run.length;
+    out += s.slice(pos, start + colon + 1) + '[REDACTED]';
+    pos = start + cut;
+    i = end;
+  }
+  return out + s.slice(pos);
+}
 
 // Redact credential-shaped substrings in `text`. Returns a scrubbed copy.
 export function scrub(text) {
   let s = String(text == null ? '' : text);
-  for (const [re, rep] of PATTERNS) s = s.replace(re, rep);
+  for (const [re, rep] of PATTERNS) s = typeof re === 'function' ? re(s) : s.replace(re, rep);
   return s;
 }
 

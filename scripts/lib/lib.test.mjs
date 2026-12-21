@@ -10,6 +10,7 @@ import { CONFIG_SCHEMA, validateValue, validateConfig } from './config-schema.mj
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 
 test('trigger.detectStatic — hits a critical signal, ignores benign', () => {
   assert.equal(detectStatic('fix the auth crypto timing bug').hit, true);
@@ -350,4 +351,47 @@ test('config-schema — rigorLensTiers validator (deterministic rigor->tier map)
 
 test('config-schema — callFable stays tombstoned (withdrawn 1.6.1 — returns only as the redesigned real-money gate)', () => {
   assert.equal(CONFIG_SCHEMA.find((s) => s.key === 'callFable'), undefined, 'callFable must not be in the schema');
+});
+
+// 63b7 part A (claims S1 to S4): ONE promise table, iterated below. Each row is a promise the secrets.mjs header makes, its made-up positive witness
+// (the value Zq9fakeVal, never a real token), and what must not survive the scrub. A promise with no row is a promise with no test.
+const PROMISES = [
+  { promise: 'URL userinfo password, with a username', input: 'postgres://app:Zq9fakeVal@db.example/x', gone: ['Zq9fakeVal'], kept: ['db.example'] },
+  { promise: 'URL userinfo password, EMPTY username (S1)', input: 'redis://:Zq9fakeVal@cache.example:6379/0', gone: ['Zq9fakeVal'], kept: ['cache.example'] },
+  { promise: 'URL password holding a slash', input: 'postgres://app:Zq9/fakeVal@db.example', gone: ['fakeVal'], kept: ['db.example'] },
+  { promise: 'URL password holding an @: the LAST @ ends the userinfo', input: 'postgres://app:Zq9fake@Val@db.example', gone: ['Zq9fake', 'Val'], kept: ['db.example'] },
+  { promise: 'URL with JSON-escaped slashes (S4)', input: '{"dsn":"postgres:\\/\\/app:Zq9fakeVal@db.example\\/x"}', gone: ['Zq9fakeVal'], kept: ['db.example'] },
+  { promise: 'JSON-quoted value with an escaped quote inside (S2)', input: '{"password": "pre \\"Zq9fakeVal\\" tail"}', gone: ['Zq9fakeVal', 'tail'], kept: ['password'] },
+  { promise: 'single-quoted value with an escaped quote inside (S2, the twin)', input: "{'password': 'pre \\'Zq9fakeVal\\' tail'}", gone: ['Zq9fakeVal', 'tail'], kept: ['password'] },
+  { promise: 'JSON nested as a string, key wrapped in escaped quotes (S3)', input: '{\\"password\\":\\"Zq9fakeVal\\"}', gone: ['Zq9fakeVal'], kept: ['password'] },
+  { promise: 'key=value, unquoted (existing behaviour)', input: 'API_KEY=Zq9fakeVal', gone: ['Zq9fakeVal'], kept: ['API_KEY'] },
+  { promise: 'prose that names no secret stays untouched (the negative row)', input: 'The build passed in 12 seconds on main.', gone: [], kept: ['The build passed in 12 seconds on main.'], exact: true },
+];
+for (const row of PROMISES) {
+  test(`secrets.scrub promise: ${row.promise}`, () => {
+    const out = scrub(row.input);
+    for (const g of row.gone) assert.ok(!out.includes(g), `"${g}" must not survive the scrub: ${out}`);
+    for (const k of row.kept) assert.ok(out.includes(k), `"${k}" must survive the scrub: ${out}`);
+    if (row.exact) assert.equal(out, row.input);
+  });
+}
+
+// 63b7 part A (claim S7): linear time, as a RATIO of this run's own prose input of the same length, never a total clock. Each input is about
+// 1,000,000 characters. The child has a heap cap, a kill-timeout, and NODE_V8_COVERAGE set to '' (deleting it does not stop coverage).
+test('secrets.scrub is linear: 1,000,000 characters of adversarial input cost under 10x the same length of prose', () => {
+  const SCRUB = new URL('./secrets.mjs', import.meta.url).href;
+  const child = [
+    `const { scrub } = await import(${JSON.stringify(SCRUB)});`,
+    "const cases = { prose: 'The build passed in 12 seconds on main. '.repeat(25000), url: '://u:'.repeat(200000), quoted: '\"password\": \"'.repeat(76923) };",
+    'const ms = {};',
+    'for (const [k, s] of Object.entries(cases)) { const t0 = performance.now(); scrub(s); ms[k] = performance.now() - t0; }',
+    'process.stdout.write(JSON.stringify(ms));',
+  ].join('\n');
+  const env = { ...process.env, NODE_V8_COVERAGE: '' };
+  const r = spawnSync(process.execPath, ['--max-old-space-size=2048', '--input-type=module', '-e', child], { encoding: 'utf8', env, timeout: 120000, killSignal: 'SIGKILL' });
+  assert.equal(r.signal, null, `the scrub was killed by the clock on an adversarial input: ${r.signal}`);
+  const ms = JSON.parse(r.stdout);
+  const worst = Math.max(ms.url, ms.quoted);
+  const ratio = worst / ms.prose;
+  assert.ok(ratio < 10, `ratio ${ratio.toFixed(2)}: worst adversarial ${worst.toFixed(0)} ms over prose ${ms.prose.toFixed(0)} ms, must be under 10`);
 });
