@@ -395,3 +395,22 @@ test('secrets.scrub is linear: 1,000,000 characters of adversarial input cost un
   const ratio = worst / ms.prose;
   assert.ok(ratio < 10, `ratio ${ratio.toFixed(2)}: worst adversarial ${worst.toFixed(0)} ms over prose ${ms.prose.toFixed(0)} ms, must be under 10`);
 });
+
+// 63b7 s4 (R3): a second '://' in the same run is still read. (R4): a port, or an IPv6 host, is not a secret; the S6 control still redacts.
+const R34_ROWS = [
+  { claim: 'R3 A1: a URL inside a query of another URL', input: 'see http://example.com/r?next=https://u:Zq9fakeVal@host.example/x', gone: ['Zq9fakeVal'] },
+  { claim: 'R3 A1b: a second scheme later in the same run', input: 'http://a.example/x:y,postgres://u:Zq9fakeVal@db.example', gone: ['Zq9fakeVal'] },
+  { claim: 'R4 A5: a localhost URL with a port is unchanged', input: 'http://localhost:8080/path', exact: true },
+  { claim: 'R4 A8: an IPv6 host with a port is unchanged', input: 'http://[::1]:8080/x', exact: true },
+  { claim: 'S6 first-line control: a password with no @ before the end still redacts', input: 'postgres://app:Zq9fakeVal', gone: ['Zq9fakeVal'] },
+];
+for (const row of R34_ROWS) {
+  test(`secrets.scrub (${row.claim})`, () => {
+    const out = scrub(row.input);
+    for (const g of row.gone || []) assert.ok(!out.includes(g), `"${g}" must not survive the scrub: ${out}`);
+    if (row.exact) {
+      assert.equal(out, row.input);
+      assert.equal(hasSecret(row.input), false);
+    }
+  });
+}

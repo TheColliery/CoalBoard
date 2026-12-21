@@ -71,22 +71,31 @@ function redactUrlUserinfo(text) {
   let out = '';
   let pos = 0;
   let i = 0;
+  let runEnd = 0; // the end of the run the current opener sits in; recomputed only past it, so each run is read once
+  let at = -1; // the last '@' in that run, or -1
   while (i < s.length) {
     let open = 0;
     if (s.startsWith('://', i)) open = 3;
     else if (s.startsWith(':\\/\\/', i)) open = 5;
     if (!open) { i += 1; continue; }
     const start = i + open;
-    let end = start;
-    while (end < s.length && !/\s/.test(s[end])) end += 1;
-    const run = s.slice(start, end);
-    const colon = run.indexOf(':');
-    if (colon < 0 || /[/@]/.test(run.slice(0, colon))) { i = end; continue; }
-    const at = run.lastIndexOf('@');
-    const cut = at > colon ? at : run.length;
-    out += s.slice(pos, start + colon + 1) + '[REDACTED]';
-    pos = start + cut;
-    i = end;
+    if (i >= runEnd) {
+      runEnd = start;
+      while (runEnd < s.length && !/\s/.test(s[runEnd])) runEnd += 1;
+      at = -1;
+      for (let k = runEnd - 1; k >= start; k -= 1) if (s[k] === '@') { at = k; break; }
+    }
+    const colon = s.indexOf(':', start);
+    // 63b7 R3: a skip goes on from the next opener in the same run (i = start), not past the run.
+    // 63b7 R4: a port after the colon, or an IPv6 host, with no '@' after it is not a secret; it is not redacted.
+    const noAt = at < colon;
+    const port = noAt && /^\d{1,5}(?:[/?#]|$)/.test(s.slice(colon + 1, runEnd));
+    const ipv6 = noAt && s[start] === '[';
+    if (colon < 0 || colon >= runEnd || /[/@]/.test(s.slice(start, colon)) || port || ipv6) { i = start; continue; }
+    const cut = at > colon ? at : runEnd;
+    out += s.slice(pos, colon + 1) + '[REDACTED]';
+    pos = cut;
+    i = runEnd;
   }
   return out + s.slice(pos);
 }
