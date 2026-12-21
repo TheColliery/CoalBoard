@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 const CALL_TIMEOUT_MS = 30000; // measured 2026-10-17 on this box: git init max 215 ms, git add max 216 ms, git commit max 429 ms, the link-check engine on one file max 167 ms (n=5 each); ~70x the slowest call, ~180x the engine
 const CALL_KILL = 'SIGKILL';
 import { fileURLToPath } from 'node:url';
-import { slug, renderInline, anchorsFor, checkFile, Anchorer } from './link-check.mjs';
+import { slug, renderInline, anchorsFor, checkFile, Anchorer, codeSpanParts, CODE_SPAN_SCAN_MAX } from './link-check.mjs';
 import { gitEnv } from './git-env.mjs';
 import { removeTree } from './test-teardown.mjs';
 
@@ -319,4 +319,128 @@ test('link-check (30a class ii): a copy alone, with its lib missing, prints a FA
     assert.match(r.stdout, /^link-check: FAIL/m, 'a named FAIL line: ' + r.stdout);
     assert.doesNotMatch(r.stdout + r.stderr, /ERR_MODULE_NOT_FOUND/);
   } finally { removeTree(sb); }
+});
+
+// The timing witnesses run their child with NODE_V8_COVERAGE set to an empty value: node:test hands the variable to every child under
+// --experimental-test-coverage (CI's coverage leg), which instruments the child and makes the clock measure the instrumentation. Deleting the
+// key from the child's env did not stop it (measured 63b6-cb-cs3: the grandchild still saw it set); an empty value reads as off. Everything else is kept.
+function witnessChildEnv() {
+  const env = { ...process.env };
+  env.NODE_V8_COVERAGE = '';
+  return env;
+}
+
+// 63b6 (ITEM 211): the code-span regex in renderInline backtracks for seconds on one long backtick run (CoalHearth measured 2048 backticks at
+// 1.97 s and 4096 killed at 12 s). The child gets a 5 s clock and a 256 MB heap cap; finishing inside it is the proof.
+test('renderInline and anchorsFor finish on a 4096-backtick heading inside 5 s (63b6 red first)', () => {
+  const child = [
+    'const m = await import(' + JSON.stringify(new URL('./link-check.mjs', import.meta.url).href) + ');',
+    'const bt = String.fromCharCode(96);',
+    'm.renderInline(bt.repeat(4096) + "x");',
+    'm.anchorsFor("# " + bt.repeat(4096) + "x");',
+  ].join('\n');
+  const r = spawnSync(process.execPath, ['--max-old-space-size=256', '--input-type=module', '-e', child], { encoding: 'utf8', env: witnessChildEnv(), timeout: 5000, killSignal: 'SIGKILL' });
+  assert.equal(r.signal, null, 'killed by the 5 s clock: the code-span scan did not finish');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+// 63b6: the regex the one-pass scan replaced, kept here as the reference. Its split must equal codeSpanParts on every input below, and
+// renderInline is a plain map over those parts, so equal parts give equal rendered output.
+function oldCodeSpanParts(raw) {
+  const BACKTICK = String.fromCharCode(96);
+  const codeSpanRe = new RegExp(`(${BACKTICK}+)([\\s\\S]*?[^${BACKTICK}])\\1(?!${BACKTICK})`, 'g');
+  const parts = [];
+  let last = 0;
+  let m;
+  while ((m = codeSpanRe.exec(raw))) {
+    parts.push({ code: false, t: raw.slice(last, m.index) });
+    let body = m[2];
+    if (/^ .* $/.test(body) && body.trim() !== '') body = body.slice(1, -1);
+    parts.push({ code: true, t: body });
+    last = m.index + m[0].length;
+  }
+  parts.push({ code: false, t: raw.slice(last) });
+  return parts;
+}
+const BT = String.fromCharCode(96);
+function* allStrings(alphabet, maxLen) {
+  let level = [''];
+  yield '';
+  for (let n = 1; n <= maxLen; n += 1) {
+    const next = [];
+    for (const s of level) for (const ch of alphabet) next.push(s + ch);
+    for (const s of next) yield s;
+    level = next;
+  }
+}
+// mulberry32: a seeded generator, so the random corpus is the same on every run.
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test('codeSpanParts equals the old regex split on every string of length 0 to 8 over backtick, a and space (63b6 differential)', () => {
+  let compared = 0;
+  for (const s of allStrings([BT, 'a', ' '], 8)) {
+    assert.deepEqual(codeSpanParts(s), oldCodeSpanParts(s), `input ${JSON.stringify(s)}`);
+    compared += 1;
+  }
+  assert.equal(compared, 9841);
+});
+
+test('codeSpanParts equals the old regex split on 2000 seeded random strings up to length 40 over backtick, a, b, space and newline (63b6 differential)', () => {
+  const rnd = seeded(63);
+  const alpha = [BT, 'a', 'b', ' ', '\n'];
+  let compared = 0;
+  for (let i = 0; i < 2000; i += 1) {
+    const n = Math.floor(rnd() * 41);
+    let s = '';
+    for (let j = 0; j < n; j += 1) s += alpha[Math.floor(rnd() * alpha.length)];
+    assert.deepEqual(codeSpanParts(s), oldCodeSpanParts(s), `input ${JSON.stringify(s)}`);
+    compared += 1;
+  }
+  assert.equal(compared, 2000);
+});
+
+// 63b6 F1 (verdict.md, bounce 1): the scan is superlinear on the `asc` shape (runs of 1, 2, 3 ... backticks, each followed by `a`).
+// A document of 64 such headings of 60,000 characters, and one 4 MB such heading, must finish inside 15 s in a child with a 256 MB heap cap.
+// The 4 MB heading is over CODE_SPAN_SCAN_MAX and gets no code spans; the 60,000-character headings are under it and are scanned.
+// On d566132 the 4 MB heading alone ran past 120 s; the 15 s clock is still red there (63b6-cb-cs3, red15.out).
+test('anchorsFor finishes on 64 asc headings of 60,000 characters and one 4 MB asc heading inside 15 s (63b6 F1 red first)', () => {
+  const child = [
+    'const m = await import(' + JSON.stringify(new URL('./link-check.mjs', import.meta.url).href) + ');',
+    'const bt = String.fromCharCode(96);',
+    "const asc = (n) => { let s = ''; for (let k = 1; s.length < n; k += 1) s += bt.repeat(k) + 'a'; return s.slice(0, n); };",
+    'const lines = [];',
+    'for (let i = 0; i < 64; i += 1) lines.push("# " + asc(60000));',
+    'lines.push("# " + asc(4 * 1024 * 1024));',
+    'm.anchorsFor(lines.join("\\n"));',
+  ].join('\n');
+  const r = spawnSync(process.execPath, ['--max-old-space-size=256', '--input-type=module', '-e', child], { encoding: 'utf8', env: witnessChildEnv(), timeout: 15000, killSignal: 'SIGKILL' });
+  assert.equal(r.signal, null, 'killed by the 15 s clock: the asc witness did not finish');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+// 63b6 F1 (b): the bound. At exactly CODE_SPAN_SCAN_MAX characters the span is still scanned and agrees with the old regex; one character
+// over, the raw text gets no code spans, so the backticks stay literal.
+test('renderInline keeps a code span at exactly CODE_SPAN_SCAN_MAX characters and agrees with the old regex (63b6 F1 bound, inside)', () => {
+  const BT = String.fromCharCode(96);
+  const s = BT + 'a' + BT + 'b'.repeat(CODE_SPAN_SCAN_MAX - 3);
+  assert.equal(s.length, CODE_SPAN_SCAN_MAX);
+  assert.deepEqual(codeSpanParts(s), oldCodeSpanParts(s));
+  assert.ok(renderInline(s).startsWith('a'), 'the span is rendered as code text');
+});
+
+test('renderInline gives no code spans one character over CODE_SPAN_SCAN_MAX (63b6 F1 bound, outside)', () => {
+  const BT = String.fromCharCode(96);
+  const s = BT + 'a' + BT + 'b'.repeat(CODE_SPAN_SCAN_MAX - 2);
+  assert.equal(s.length, CODE_SPAN_SCAN_MAX + 1);
+  assert.deepEqual(codeSpanParts(s), [{ code: false, t: s }]);
+  assert.ok(renderInline(s).startsWith(BT + 'a' + BT), 'the backticks stay literal');
 });
