@@ -146,3 +146,21 @@ test('no shipped skill, command, agent or plugin README puts a value slot on a s
   for (const f of files) for (const h of findShellSlots(fs.readFileSync(f, 'utf8'))) hits.push(`${path.relative(ROOT, f)}:${h.line} ${h.span}`);
   assert.deepEqual(hits, []);
 });
+
+// 63b7 part B (claims G1 to G5): ONE table of the shapes the gate must read, iterated below. Each row is a made-up command with a value slot, and
+// the count of slots the gate must report. A row whose count is 0 is a shape the gate must NOT report (a comment).
+const SLOT_ROWS = [
+  { claim: 'G1 a fence indented four spaces in a list item', text: '1. step\n\n    ```\n    node run.mjs <value>\n    ```\n', slots: 1 },
+  { claim: 'G2 a fence inside a blockquote', text: '> ```\n> node run.mjs <value>\n> ```\n', slots: 1 },
+  { claim: 'G3 a runner named by a POSIX path', text: '`/usr/bin/node run.mjs <value>`\n', slots: 1 },
+  { claim: 'G3 a runner named by a relative path', text: '`./node run.mjs <value>`\n', slots: 1 },
+  { claim: 'G3 a runner named by a Windows path to node.exe', text: '`C:\\Program Files\\nodejs\\node.exe run.mjs <value>`\n', slots: 1 },
+  { claim: 'G4 a double-backtick span holding a single-backtick slot', text: '``node run.mjs `<value>` ``\n', slots: 1 },
+  { claim: 'G5 a # comment line is not a command', text: '```\n# node run.mjs <value>\n```\n', slots: 0 },
+];
+for (const row of SLOT_ROWS) {
+  test(`shell-slot gate: ${row.claim}`, () => {
+    const got = findShellSlots(row.text).length;
+    assert.equal(got, row.slots, `${row.claim}: expected ${row.slots} slot(s), the gate reported ${got} for ${JSON.stringify(row.text)}`);
+  });
+}
