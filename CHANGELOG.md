@@ -2,6 +2,15 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
+## [3.0.3] - 2026-12-22
+
+The texts that promised the final apply question now name its one exception, and the conditions under which it holds.
+
+### Fixed
+- `PRIVACY.md`, `SECURITY.md`, the plugin README and the template config now name the exception where they promised the apply question: under `coalboardMode: ask` only, a GLOBAL `applyConsent: false` or `rigor: relaxed` with no `applyConsent` key, and no project `applyConsent: true`.
+- `references/rails.md` reads: a merged `false` is, under `ask` only, the user's own choice to skip the GATE 3 apply question.
+- No code changed what it does. The apply question and its exception are rules the agent follows; no code enforces them.
+
 ## [3.0.2] - 2026-12-22
 
 The skill, the session-start line and both READMEs now say when the final apply question can be skipped.

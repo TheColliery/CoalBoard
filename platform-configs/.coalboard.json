@@ -5,7 +5,7 @@
   // CoalBoard is OFF ~90% of the time. It convenes only on the error-not-allowed slice (security/crypto, DB/
   // financial migrations, high-precision math) WITH your consent. It aims at BOUNDED COST
   // (no whack-a-mole token-bleed) + ZERO-BREAKAGE (work is staged; the agent is told to leave live files alone until
-  // you approve, a rule it follows, not a code gate, and not always held). It IMPROVES correctness; it does NOT claim a reliability number.
+  // you approve (under `coalboardMode: ask` only, a GLOBAL `applyConsent: false` or `rigor: relaxed` with no `applyConsent` key skips that question, unless a project config sets `applyConsent: true`), a rule it follows, not a code gate, and not always held). It IMPROVES correctness; it does NOT claim a reliability number.
   //
   // To customize: copy this file to ~/.claude/.coalboard.json (global) or <project>/.claude/coal/coalboard.json
   // (per-project, overrides global per key -- EXCEPT the consent keys "coalboardMode" and "updateMode": a project
@@ -223,14 +223,14 @@
 
   // ## Require the SECOND consent gate — the staged diff + a warning for any irreversible side-effect (a migration,
   // ## an API call, a deploy) — before writing to live files. The human gating the apply IS the load-bearing safety
-  // ## node; turning this off removes it: only a GLOBAL `applyConsent: false`, or a GLOBAL `rigor: relaxed` with no GLOBAL `applyConsent` key at all, does (the rails.md global-only rule); a GLOBAL `applyConsent` that is not true or false keeps the question, and a project value never turns it off.
+  // ## node; turning this off removes it: only a GLOBAL `applyConsent: false`, or a GLOBAL `rigor: relaxed` with no GLOBAL `applyConsent` key at all, does, under `coalboardMode: ask` only and never under `auto` (the rails.md global-only rule), and not while a project config sets `applyConsent: true`; a GLOBAL `applyConsent` that is not true or false keeps the question, and a project value never turns it off.
   // # Setting type: Boolean
-  // # Default value: true (rigor:standard/high/nasa); rigor:relaxed turns it off via the preset, and only when that rigor is set in the GLOBAL config and the GLOBAL config sets no `applyConsent` key at all. A project value can only keep it on (true).
+  // # Default value: true (rigor:standard/high/nasa); rigor:relaxed turns it off via the preset, and only when that rigor is set in the GLOBAL config and the GLOBAL config sets no `applyConsent` key at all. A project value can only keep it on (true). That skip holds under `coalboardMode: ask` only, never under `auto`.
   // ← rigor-preset-controlled: LEFT COMMENTED so the preset can set it. Uncomment ONLY to FORCE (overrides rigor).
   // "applyConsent": true,
 
   // ## The staging sandbox path (relative to the project) where the board writes its proposal. The agent is told to leave live
-  // ## files alone until verify passes and you approve the diff, a rule it follows, not a code gate; discarding this dir rolls back every staged FILE change.
+  // ## files alone until verify passes and you approve the diff (under `coalboardMode: ask` only, a GLOBAL `applyConsent: false` or `rigor: relaxed` with no `applyConsent` key skips that question, unless a project config sets `applyConsent: true`), a rule it follows, not a code gate; discarding this dir rolls back every staged FILE change.
   // # Setting type: String (a project-relative path)
   // # Default value: .coalboard/proposed/
   // # Read from the GLOBAL config only; a project value is ignored. Must resolve inside .coalboard/.
