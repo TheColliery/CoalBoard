@@ -4,14 +4,13 @@ All notable changes to CoalBoard are documented here. Format follows [Keep a Cha
 
 ## [3.0.2] - 2026-12-22
 
-The skill, the session-start line and the two READMEs now say when the final apply question can be skipped.
+The skill, the session-start line and both READMEs now say when the final apply question can be skipped.
 
 ### Fixed
-- `SKILL.md`: the GATE 3 line names the one exception and says it holds under `ask` only; under `auto` P3 refuses the skip. The exception is a GLOBAL `applyConsent: false`, or a GLOBAL `rigor: relaxed` with no GLOBAL `applyConsent` key, and no project `applyConsent: true`; a project `relaxed` never skips. P2 and F7 point to that line ("the GATE 3 line above, its one exception included"; "the GATE 3 line's one exception aside"), so neither states the skip itself. `references/steps.md` names the exception in the branch that stages the board's result under `stagingDir`, and in the missing-`cb-*` sentence. Its declined-board branch keeps the plain hold, since nothing is staged there.
-- The session-start line in the hook names the same exception, under `ask` only, in both copies of the hook.
-- `README.md`: the `rigor` row says what a GLOBAL `relaxed` gives away, and that each fix still goes through the checker, that a report-only or stop answer given beforehand still holds, and that the skip is refused under `auto` (line 113). Lines 7, 34, 53 and 140 point to that row. `plugin-src/README.md` (so `plugin/README.md`) names `rigor: relaxed` and `applyConsent: false` on its two apply-question lines, and says that under `coalboardMode: auto` the skip never happens.
-- Behaviour is unchanged. The skip is what the code already did under `ask`, and nothing is written outside `.coalboard/` under `auto` before GATE 3.
-- `scripts/lib/gate3-exception.test.mjs` reads the eight shipped files that carry the GATE 3 hold (the hook, `SKILL.md`, `references/rails.md`, `references/steps.md`, each with its plugin copy). It checks four things: each line that states "until the GATE 3 apply is answered" names `applyConsent`, `rigor` and `relaxed`; each such line says "under ask only"; each file has at least one such line; and the declined-board option (ii) of `steps.md` keeps the plain hold with no exception. It checks those words, not the exception's full wording. It does not read either README, and it does not match the README's own wording ("until you answer the final apply question").
+- The final apply question (GATE 3) has one exception, and only under `coalboardMode: ask`: your own GLOBAL config sets `applyConsent: false`, or sets `rigor: relaxed` with no `applyConsent` key, and no project config sets `applyConsent: true`. The staged fixes are then applied without that question, each one through the checker. Under `auto` the question is never skipped, and a project `relaxed` never skips it. `SKILL.md`, `references/steps.md`, `references/rails.md`, the session-start line, `README.md` and the plugin's README now say this or point to the line that does.
+- When the board is declined because its seats cannot start, `references/steps.md` keeps the plain rule: nothing outside `.coalboard/` is written until you answer or cancel.
+- No code changed what it does. The apply question and its exception are rules the agent follows; no code enforces them.
+- A new test, `scripts/lib/gate3-exception.test.mjs`, checks the wording of these rules in the hook and the skill files. It does not read the READMEs.
 
 ## [3.0.1] - 2026-12-21
 
