@@ -1,11 +1,11 @@
 # CoalBoard plugin
 
-CoalBoard is a consensus and debate board for hard, error-sensitive tasks. It convenes several independent lenses in parallel on a task that matches its triggers, on an explicit `/coalboard`, or when you pick "ask CB" from the opinion lane. A judge synthesizes their findings on inputs it has checked. Any proposed change is staged in `.coalboard/proposed/` (the default; a global `stagingDir` moves it, always inside `.coalboard/`), and the skill tells the agent that a staged fix reaches your files only after you answer the final apply question, apart from the skill's own named writes (see Data handling): a rule the agent follows, not a code gate.
+CoalBoard is a consensus and debate board for hard, error-sensitive tasks. It convenes several independent lenses in parallel on a task that matches its triggers, on an explicit `/coalboard`, or when you pick "ask CB" from the opinion lane. A judge synthesizes their findings on inputs it has checked. Any proposed change is staged in `.coalboard/proposed/` (the default; a global `stagingDir` moves it, always inside `.coalboard/`), and the skill tells the agent that a staged fix reaches your files only after you answer the final apply question (your own global config can skip that question with `rigor: relaxed` or `applyConsent: false`; under `coalboardMode: auto` it never does), apart from the skill's own named writes (see Data handling): a rule the agent follows, not a code gate.
 
 Its limits:
 
 - It aims to improve correctness. It claims no reliability number.
-- Cost is bounded by its own gates. Staging keeps proposed fixes out of your files until you answer the final apply question; the agent follows that rule, and no code enforces it.
+- Cost is bounded by its own gates. Staging keeps proposed fixes out of your files until you answer the final apply question (your own global config can skip that question with `rigor: relaxed` or `applyConsent: false`; under `coalboardMode: auto` it never does); the agent follows that rule, and no code enforces it.
 - Run safety detects a file that a command changed during a run and restores it. It does not prevent the change, and it is not an operating-system sandbox.
 - It is off most of the time. Its default `coalboardMode` is `ask`, so it asks before convening; `auto` convenes without asking when a user can answer; with no user it convenes nothing, and with no session-start line it asks, as `ask` does.
 - Cross-agent support as the manifest states it: verified on Claude Code; Antigravity validated (load only); other platforms designed for, not verified.
