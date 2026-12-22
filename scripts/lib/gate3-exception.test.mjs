@@ -43,3 +43,28 @@ test('gate3-exception: every line that states the GATE 3 hold also states applyC
   }
   assert.deepEqual(missing, [], `the GATE 3 hold is stated with no exception beside it:\n  ${missing.join('\n  ')}`);
 });
+
+// 63b14 (ticket T-63b10-7, INSPECT G1): a declined board has nothing staged and never reaches GATE 3, so option (ii) keeps the plain hold.
+test('gate3-exception: the declined-board option (ii) keeps the plain hold, with no exception (63b14 G1)', () => {
+  for (const rel of ['skills/coalboard/references/steps.md', 'plugin/skills/coalboard/references/steps.md']) {
+    const line = fs.readFileSync(path.join(repo, rel), 'utf8').split('\n').find((l) => l.includes('(ii) the board is declined'));
+    assert.ok(line, `${rel} has no option (ii) line`);
+    const start = line.indexOf('(ii) the board is declined');
+    const option = line.slice(start, line.indexOf('CANCEL', start) + 'CANCEL'.length);
+    assert.ok(option.includes('nothing outside `.coalboard/` is written until a GATE 3 answer or a CANCEL'), `${rel}: option (ii) lost the plain hold words: ${option}`);
+    assert.ok(!option.includes('GATE 3 allows it'), `${rel}: option (ii) lets GATE 3 allow it: ${option}`);
+    assert.ok(!option.includes('exception'), `${rel}: option (ii) names the exception: ${option}`);
+  }
+});
+
+// 63b14 (CodeRabbit t642, finding 1): the exception holds under ask only; under auto P3 refuses it, so each line that states the hold says so.
+test('gate3-exception: every line that states the GATE 3 hold says the exception holds under ask only', () => {
+  const missing = [];
+  for (const rel of FILES) {
+    const lines = fs.readFileSync(path.join(repo, rel), 'utf8').split('\n');
+    lines.forEach((line, i) => {
+      if (HOLD.test(line) && !/under `?ask`? only/.test(line)) missing.push(`${rel}:${i + 1}`);
+    });
+  }
+  assert.deepEqual(missing, [], `the GATE 3 hold is stated without "under ask only":\n  ${missing.join('\n  ')}`);
+});
