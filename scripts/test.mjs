@@ -37,6 +37,7 @@ const TESTS = [
   'scripts/lib/clamp-prose.test.mjs',
   'scripts/lib/run-safety.test.mjs',
   'scripts/lib/load-set.test.mjs',
+  'scripts/lib/gate3-exception.test.mjs',
   'scripts/lib/reference-inventory.test.mjs',
   'scripts/lib/dist-docs.test.mjs',
   'scripts/lib/ag-hooks.test.mjs',

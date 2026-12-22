@@ -2,6 +2,16 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
+## [3.0.2] - 2026-12-22
+
+The skill, the session-start line and both READMEs now say when the final apply question can be skipped.
+
+### Fixed
+- The final apply question (GATE 3) has one exception, and only under `coalboardMode: ask`: your own GLOBAL config sets `applyConsent: false`, or sets `rigor: relaxed` with no `applyConsent` key, and no project config sets `applyConsent: true`. The staged fixes are then applied without that question, each one through the checker. Under `auto` the question is never skipped, and a project `relaxed` never skips it. `SKILL.md`, `references/steps.md`, `references/rails.md`, the session-start line, `README.md` and the plugin's README now say this or point to the line that does.
+- When the board is declined because its seats cannot start, `references/steps.md` keeps the plain rule: nothing outside `.coalboard/` is written until you answer or cancel.
+- No code changed what it does. The apply question and its exception are rules the agent follows; no code enforces them.
+- A new test, `scripts/lib/gate3-exception.test.mjs`, checks the wording of these rules in the hook and the skill files. It does not read the READMEs.
+
 ## [3.0.1] - 2026-12-21
 
 Under `auto`, the session hook asks first on every prompt when a project file raises a board setting, and it reads at most 1 MiB of each config file.
