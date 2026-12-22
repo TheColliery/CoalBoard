@@ -13,7 +13,7 @@ import { collectScriptsMjs, scanGitSpawns } from './git-env-census.mjs';
 export const PINS = [
   {
     rel: 'scripts/secret-gate.mjs',
-    blob: '675818d00324205bb99234cdd365696b3190041c',
+    blob: '87bd2014e4ef7a3de85362c3b557fcfa277807ef',
     why: 'canon published-code secret gate, byte-equal: its own gitEnv is an Object.entries(process.env) filter that strips GIT_* (a denylist) and keeps GIT_INDEX_FILE and GIT_CEILING_DIRECTORIES for the gate\'s two real-repo reads on purpose, so the census finds "env: holds process.env without gitEnv()" at secret-gate.mjs:78, one of its two git spawn sites (:78 and :131; the census flags only :78, the :131 spawn passes gitEnv(); measured 2026-12-01 at canon 3973e88, blob 675818d), and the name cannot vouch for it (F42).',
   },
 ];
