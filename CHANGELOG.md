@@ -4,10 +4,10 @@ All notable changes to CoalBoard are documented here. Format follows [Keep a Cha
 
 ## [3.0.2] - 2026-12-22
 
-The skill's GATE 3 rule and the session-start line now name the one exception that the other texts already named.
+Every text that states the GATE 3 hold now names its one exception, or points to the line that names it.
 
 ### Fixed
-- The skill's P2 rule and the session-start line now name the one GATE 3 exception that the other texts already named: a GLOBAL `applyConsent: false`, or a GLOBAL `rigor: relaxed` with no GLOBAL `applyConsent` key, with no project `applyConsent: true`. Behaviour is unchanged. A test now fails when a text states the GATE 3 hold without that exception.
+- The skill's P2 rule and the README's apply-question lines now point to the one GATE 3 exception, which the skill's GATE 3 line and the README's `rigor` row name: a GLOBAL `applyConsent: false`, or a GLOBAL `rigor: relaxed` with no GLOBAL `applyConsent` key, with no project `applyConsent: true`. The missing-seat sentence in `references/steps.md` and the session-start line name it directly. The README's `rigor` row says what a GLOBAL `relaxed` gives away. Behaviour is unchanged. A new test fails when a line in the eight shipped files that carry the GATE 3 hold (the session hook, `SKILL.md`, `references/rails.md` and `references/steps.md`, each with its plugin copy) states the hold in the words "until the GATE 3 apply is answered" and does not mention `applyConsent`, `rigor` and `relaxed`. It checks those three words only, and it does not read the README.
 
 ## [3.0.1] - 2026-12-21
 
