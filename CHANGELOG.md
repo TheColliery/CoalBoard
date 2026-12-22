@@ -4,7 +4,7 @@ All notable changes to CoalBoard are documented here. Format follows [Keep a Cha
 
 ## [3.0.3] - 2026-12-22
 
-The texts that promised the final apply question now name its one exception, and the conditions under which it holds.
+Four texts that promised the final apply question now name its one exception, and the conditions under which it holds.
 
 ### Fixed
 - `PRIVACY.md`, `SECURITY.md`, the plugin README and the template config now name the exception where they promised the apply question: under `coalboardMode: ask` only, a GLOBAL `applyConsent: false` or `rigor: relaxed` with no `applyConsent` key, and no project `applyConsent: true`.
