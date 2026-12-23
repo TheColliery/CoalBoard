@@ -31,9 +31,9 @@ Two other routes were measured on Windows at commit `9a95b29`. Each copies the s
 
 Any other event produces no output. The script is fail-silent: it catches its own errors and exits without output. Its header states the contract: fail-silent, zero dependencies, no network, no spawn, no `process.exit`.
 
-**What it reads:** the global config `~/.claude/.coalboard.json`; and the project config. The project config is searched from the current folder upward, stopping before your home folder. Outside your home folder the search stops at the project folder: the folder the session started in, or the nearest folder above that you own, with a `.git` you own. In the first folder that holds one, the first of these that exists wins: `.claude/coal/coalboard.json`, `.agents/coal/coalboard.json`, `.gemini/coal/coalboard.json`, then the older `.claude/.coalboard.json` and `.coalboard.json`. It also reads the update-check stamp.
+**What it reads:** the global config `~/.claude/.coalboard.json` (none, when no home folder can be read: an empty home or one that is not an absolute path); and the project config. The project config is searched from the current folder upward, stopping before your home folder. Outside your home folder the search stops at the project folder: the folder the session started in, or the nearest folder above that you own, with a `.git` you own. In the first folder that holds one, the first of these that exists wins: `.claude/coal/coalboard.json`, `.agents/coal/coalboard.json`, `.gemini/coal/coalboard.json`, then the older `.claude/.coalboard.json` and `.coalboard.json`. It also reads the update-check stamp.
 
-**What it writes and deletes:** when an update check is due, it writes the timestamp to `~/.claude/coal/coalboard/update-check`. It deletes the older stamp at `~/.claude/.coalboard-update-check` once the new one is written. It writes no project config.
+**What it writes and deletes:** when an update check is due, it writes the timestamp to `~/.claude/coal/coalboard/update-check`. With no home folder it writes nothing and offers no check, and where the timestamp cannot be written no check is offered at all. It deletes the older stamp at `~/.claude/.coalboard-update-check` once the new one is written. It writes no project config.
 
 ## What is fetched or sent
 

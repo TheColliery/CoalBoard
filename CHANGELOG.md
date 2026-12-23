@@ -2,14 +2,26 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
-## [3.0.3] - 2026-12-22
+## [3.0.3] - 2026-12-23
 
-Four texts that promised the final apply question now name its one exception, and the conditions under which it holds.
+Configure refuses a config it cannot read as UTF-8 text, and a home folder that is not an absolute path counts as none
 
 ### Fixed
+- A home folder that is empty or not an absolute path counts as none. Until now the session hook and `scripts/configure.mjs` took such a home as it was, so a folder of that name under the folder you worked in (for an empty home on Linux and macOS, the folder you worked in itself) stood in for your home: a config in it was read as your own global one, an answer to the Fable question kept in it counted as yours, so a Fable seat could start without the question, and the update-check stamp was written into it. Now, without a home that is an absolute path, the hooks and scripts read and write nothing global of their own, and the board asks before any Fable seat unless an answer of yours stands under an absolute `CLAUDE_CONFIG_DIR`. A `CLAUDE_CONFIG_DIR` that is not absolute counts as not set. It takes an environment of your own with such a home, in a service or a container for example: measured on Claude Code 2.1.357, a project's settings cannot set one. Affected: the hook from 0.1.0-beta.1, the stored answers from 3.0.0 and `configure.mjs` from 2.4.1, all through 3.0.2.
+- The git commands that `scripts/configure.mjs` and the repository's checks start through `gitEnv()` are no longer handed such a home: git looked for its own settings in that folder.
+- `scripts/configure.mjs`, a repository script (not part of the plugin), refuses a config that is not UTF-8 text or that holds a NUL byte: it leaves the file exactly as it is, makes no backup and exits 1. A UTF-8 file with a byte-order mark is accepted.
+- `scripts/configure.mjs` checks every option before it reads the config, and an empty number is an error.
+- `scripts/configure.mjs` reads the config once more just before it writes; if another program changed, removed or added it, the run says so, writes nothing and exits 1.
+- On Linux and macOS, the `.bak` that `scripts/configure.mjs` makes has the permissions of the file it copies.
+- An update-check stamp dated in the future no longer holds the check back.
+- Where the update-check stamp cannot be written, the session no longer offers an update check at all; run `/coalboard:update` yourself.
+- A blank at either end of a word in a setting that takes one of a list of words is ignored.
+- `scripts/configure.mjs` looks once more at the new file's name too when it moves an old config.
+- The note that comments were stripped from a config is printed only when there were comments.
+- The GATE 3 checker (`skills/coalboard/scripts/apply-target.mjs`) refuses a targets file that is not UTF-8 text, wherever the bad character stands.
 - `PRIVACY.md`, `SECURITY.md`, the plugin README and the template config now name the exception where they promised the apply question: under `coalboardMode: ask` only, a GLOBAL `applyConsent: false` or `rigor: relaxed` with no `applyConsent` key, and no project `applyConsent: true`.
 - `references/rails.md` reads: a merged `false` is, under `ask` only, the user's own choice to skip the GATE 3 apply question.
-- No code changed what it does. The apply question and its exception are rules the agent follows; no code enforces them.
+- No code changed what the final apply question does: it is a rule the agent follows, and no code enforces it.
 
 ## [3.0.2] - 2026-12-22
 

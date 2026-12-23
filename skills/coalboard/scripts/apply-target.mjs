@@ -37,7 +37,8 @@ function readTargetsFile(file) {
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch { refuseFile('the targets file could not be read'); }
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
-  if (text.charCodeAt(0) === 0xfffd) refuseFile('the targets file starts with U+FFFD, so it is not UTF-8 text');
+  // 63b20 (f): a replacement character anywhere means the bytes were not UTF-8 text, not only at the first character.
+  if (text.includes(String.fromCharCode(0xfffd))) refuseFile('the targets file holds U+FFFD, so it is not UTF-8 text');
   let doc;
   try { doc = JSON.parse(text); } catch { refuseFile('the targets file is not valid JSON'); }
   const shaped = doc !== null && typeof doc === 'object' && !Array.isArray(doc) && typeof doc.root === 'string'

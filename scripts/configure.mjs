@@ -63,6 +63,16 @@ import { ConfigWriteRefused, mkdirRepoParents, refuseIfReadOnly, refuseLinkedTar
 
 // The hook's folder rule, loaded as the hook loads it (CommonJS, from hooks/). One answer, two readers.
 const { configLevels, notReadLine } = createRequire(import.meta.url)('../hooks/config-levels.js');
+// The user's home folder, or null when it is empty or not an absolute path (63b20 B2): one answer, the hook's own (hooks/user-home.js).
+const { userHome } = createRequire(import.meta.url)('../hooks/user-home.js');
+// The one strict text decoder (63b20 A2): a config that is not UTF-8 text is refused, never rewritten.
+const { decodeText } = createRequire(import.meta.url)('./lib/read-text.cjs');
+// The words a refusal gives for each reason decodeText returns (63b20 A2).
+const NOT_TEXT = {
+  'utf-16': 'it looks like UTF-16, or it holds NUL bytes',
+  'nul-byte': 'it holds NUL bytes',
+  'not-utf-8': 'it holds a byte that is not valid UTF-8',
+};
 
 // True when a .git entry (a directory, or the file of a linked worktree) sits in the file's directory or any directory above it.
 function insideRepoTree(file) {
@@ -96,8 +106,12 @@ function nameState(p) {
 // a fail-loud CLI script (scripts-quality.md §1); the caller below tells
 // "malformed, backed up" apart from "parsed to a legitimately empty {}"
 // only if a parse failure actually reaches it as an error.
+// The comments the strip removes. A `//` inside a string is kept, so the text is unchanged when it has no comment (63b20 d).
+function stripJsonComments(text) {
+  return String(text).replace(/"(?:\\.|[^"\\])*"|\/\/.*|\/\*[\s\S]*?\*\//g, (m) => (m[0] === '"' ? m : ''));
+}
 function parseJsonc(text) {
-  const clean = String(text).replace(/"(?:\\.|[^"\\])*"|\/\/.*|\/\*[\s\S]*?\*\//g, (m) => (m[0] === '"' ? m : ''));
+  const clean = stripJsonComments(text);
   const p = JSON.parse(clean, (k, v) => (k === '__proto__' || k === 'constructor' || k === 'prototype' ? undefined : v));
   if (!(p && typeof p === 'object' && !Array.isArray(p))) throw new Error('config root must be a JSON object');
   return p;
@@ -121,12 +135,9 @@ function projectCandidates(dir) {
   c.push(path.join(dir, '.coalboard.json'));            // LEGACY 2 (repo root, UMB-133), always last
   return c;
 }
-// 30a class (iv): os.homedir() is the one call here that can throw, and without a home the walk has no stop point. It is NOT caught here: a null would
-// send the write to the canonical path while a legacy config the user set goes unread. main names the refusal.
+// A home that is not an absolute path is no home (63b20 B2): the walk then stops at the top folder of the disk, and the project config is still read.
 function findProjectCfg(startDir) {
-  let homeDir;
-  try { homeDir = os.homedir(); }
-  catch (e) { throw new Error(`cannot read the home directory (${e.code || e.message}), so the project config cannot be located`, { cause: e }); }
+  const homeDir = userHome();
   // The folders the hook reads, nearest first (hooks/config-levels.js): the same list, so a write lands where the hook reads.
   for (const dir of configLevels(startDir, homeDir, process.env.CLAUDE_PROJECT_DIR).levels) {
     for (const f of projectCandidates(dir)) {
@@ -154,10 +165,11 @@ function ownDirDefault(cwd) {
 // fsync, node/runtime.md section 5). Any failure leaves the old file untouched, deletes the temp (only one this run created: a file already at that name is refused by 'wx' and
 // left alone), and surfaces the error. Never an in-place fallback.
 // data is a string (written as UTF-8) or a Buffer (written byte for byte: the malformed-config backup, 30a class v).
-function writeConfigAtomic(target, data) {
+// givenMode (63b20 A5): when given, the temp takes it instead of the target's own mode.
+function writeConfigAtomic(target, data, givenMode) {
   const tmp = `${target}.${process.pid}.tmp`;
-  let mode;
-  try { mode = fs.statSync(target).mode & 0o777; } catch { /* no target yet: the first write takes the default mode */ }
+  let mode = givenMode;
+  if (mode === undefined) { try { mode = fs.statSync(target).mode & 0o777; } catch { /* no target yet: the first write takes the default mode */ } }
   let fd = null;
   let created = false; // the finally removes the temp only when this run made it: an EEXIST from 'wx' means the file is someone else's
   try {
@@ -205,7 +217,7 @@ function refuseChainLinks(file, root) {
 // T-29kw-1: read a config through ONE descriptor: lstat, open, fstat, the bytes read through that same descriptor, close. Returns the text, the
 // descriptor's identity (device, inode, size, mtime) and its mode. Any failure THROWS with its code: a missing file (ENOENT) is the caller's empty start,
 // and anything else (a denied read, a folder, a link, a swapped file, an I/O error) must never read as an empty config (29mn R, T-29mg-D1).
-// BB-533: the migration compares TEXT only (the backup read back against the seed); the identity stays for the reader study (item D).
+// BB-533: the migration compares the BYTES (the backup read back against the seed); the identity stays for the reader study (item D). The text is decoded by the caller (63b20 A2).
 function readConfigFile(p, root = null) {
   // 29nh T: a project root is known, so the folder chain is walked by lstat before anything is opened (a link in it refuses, nothing opened).
   if (root !== null) refuseChainLinks(p, root);
@@ -234,7 +246,7 @@ function readConfigFile(p, root = null) {
     }
     // mode is the handle's own mode bits (29mn N reads the write bit from it, before the migration moves the file).
     return {
-      text: buf.subarray(0, got).toString('utf8'),
+      bytes: buf.subarray(0, got),
       identity: { dev: Number(st.dev), ino: Number(st.ino), size, mtimeMs: Number(st.mtimeMs) },
       mode: Number(st.mode),
     };
@@ -248,6 +260,14 @@ function readConfigFile(p, root = null) {
 // The backup read-back's form: null on any failure, and the caller says the backup "could not be read back" (its own line, never an empty start).
 function readLegacyWithIdentity(p, root = null) {
   try { return readConfigFile(p, root); } catch { return null; }
+}
+
+// 63b20 A4: the file is read again just before the first write. Same bytes as the seed (or still absent when the seed was absent) is unchanged;
+// anything else, a file that is gone or one that appeared, is a change. A read that fails for any reason but ENOENT is a change too.
+function unchanged(p, root, seed) {
+  let now = null;
+  try { now = readConfigFile(p, root); } catch (e) { if (e.code !== 'ENOENT') return false; }
+  return seed === null ? now === null : now !== null && now.bytes.equals(seed.bytes);
 }
 
 function printHelp() {
@@ -287,6 +307,8 @@ function parseValue(spec, raw) {
       return { value: raw === 'true' };
     }
     case 'int': {
+      // a blank value is no number
+      if (raw === undefined || raw.trim() === '') return { error: `${spec.key} needs a number` };
       // Number() (not parseInt) so a float like "5.9" or a garbage tail like "50abc"
       // is rejected outright rather than silently truncated. validateValue then
       // enforces the integer + min/max contract -- the SAME check verify.mjs runs
@@ -345,20 +367,73 @@ function main() {
   let foundCfg = null;
   let globalCfg = null;
   try {
-    if (isGlobal) globalCfg = path.join(os.homedir(), '.claude', '.coalboard.json'); // LOW-3 (30a-rev2): --global reads the home folder too, so it refuses by name as well
+    if (isGlobal) {
+      // 63b20 B2: no home folder, no global config. Named and refused before anything is read or written.
+      const globalHome = userHome();
+      if (globalHome === null) {
+        console.error('Error: no home folder could be read (it is empty or not an absolute path), so there is no global config to write. Nothing was written.');
+        process.exitCode = 1;
+        return;
+      }
+      globalCfg = path.join(globalHome, '.claude', '.coalboard.json'); // LOW-3 (30a-rev2): --global reads the home folder too, so it refuses by name as well
+    }
     else {
       foundCfg = findProjectCfg(cwd);
       // No config in the folders the hook reads: say what it will NOT read (a config above the project folder), before the new file is written.
       if (foundCfg === null) {
-        const notRead = notReadLine(cwd, os.homedir(), process.env.CLAUDE_PROJECT_DIR, (d) => projectCandidates(d).some((f) => fs.existsSync(f)), path.join('.claude', 'coal', 'coalboard.json'));
+        const notRead = notReadLine(cwd, userHome(), process.env.CLAUDE_PROJECT_DIR, (d) => projectCandidates(d).some((f) => fs.existsSync(f)), path.join('.claude', 'coal', 'coalboard.json'));
         if (notRead) console.error(notRead);
       }
     }
   } catch (e) { console.error(`Error: ${e.message}. Nothing was written.`); process.exitCode = 1; return; } // 30a class (iv): refused by name
   const readPath = isGlobal ? globalCfg : (foundCfg ?? ownDirDefault(cwd));
+  // With no home folder this name could be the user's own global config: it is never moved or rewritten on a guess.
+  if (!isGlobal && userHome() === null && path.basename(readPath) === '.coalboard.json' && path.basename(path.dirname(readPath)) === '.claude') {
+    console.error(`Error: no home folder could be read, so ${readPath} could be your own global config. Nothing was written.`);
+    process.exitCode = 1;
+    return;
+  }
   const writePath = isGlobal
     ? readPath
     : (legacyPaths.includes(readPath) ? ownDirDefault(cwd) : readPath);
+
+  // 63b20 A3: every argument is judged here, before the config file is read. The values are applied to the parsed config after the parse (below).
+  // Flag lookup: --<key> plus every alias in the table. noFlag (obj) keys are
+  // deliberately excluded -- a nested map cannot be expressed by one CLI value,
+  // so --lensTiers must read as "unrecognized option", never as a silent no-op
+  // or a broken single-value assignment.
+  const GLOBAL_ONLY_KEYS = new Set(['sastCommand', 'formalCommand', 'stagingDir']);
+  const flagMap = new Map();
+  for (const spec of CONFIG_SCHEMA) {
+    if (spec.noFlag) continue;
+    flagMap.set(`--${spec.key}`, spec);
+    for (const f of spec.flags || []) flagMap.set(f, spec);
+  }
+  const updates = [];
+  for (let i = 0; i < args.length; i++) {
+    const spec = flagMap.get(args[i]);
+    if (!spec) {
+      console.error(`Error: Unrecognized option '${args[i]}'`);
+      printHelp();
+      process.exit(1);
+    }
+    // 29cx: the command and path keys are read from the global config only, so a project write of one is refused before anything is written.
+    if (!isGlobal && GLOBAL_ONLY_KEYS.has(spec.key)) {
+      console.error(`Error: ${spec.key} is read from the global config only; write it with --global`);
+      process.exit(1);
+    }
+    const parsed = parseValue(spec, args[++i]);
+    if (parsed.error) {
+      console.error(`Error: ${parsed.error}`);
+      process.exit(1);
+    }
+    // 62b1: `always` is the user's own answer. A project file may only set ask or never, because a clone could write `always` into it.
+    if (!isGlobal && spec.key === 'fableConsent' && parsed.value === 'always') {
+      console.error(`refused: a project file may only set fableConsent to ask or never; "always in this folder" is answer (2) of the board's question, and "always in every project" is: node scripts/configure.mjs --global --fableConsent always (your own file).`);
+      process.exit(1);
+    }
+    updates.push([spec.key, parsed.value]);
+  }
 
   let cfg = {};
   let hadComments = false;
@@ -385,10 +460,19 @@ function main() {
       process.exit(1);
     }
   }
-  let rawConfig = legacySeed === null ? null : legacySeed.text.replace(/^\uFEFF/, '');
+  // 63b20 A2: the bytes are decoded once, here. A config that is not UTF-8 text ends the run before anything is written: no backup, no new file.
+  let rawConfig = null;
+  if (legacySeed !== null) {
+    const decoded = decodeText(legacySeed.bytes);
+    if (decoded.why !== null) {
+      console.error(`Error: the existing config ${readPath} is not UTF-8 text: ${NOT_TEXT[decoded.why]} -- save it as UTF-8 text with no NUL byte in it, or move it away to start a new config, and re-run; nothing was written.`);
+      process.exit(1);
+    }
+    rawConfig = decoded.text;
+  }
   if (rawConfig !== null) {
     try {
-      hadComments = rawConfig.includes('//');
+      hadComments = stripJsonComments(rawConfig) !== rawConfig;
       cfg = parseJsonc(rawConfig); // proto-pollution-guarded parse
     } catch (e) {
       // Fail loud (scripts-quality §1): a malformed config we silently overwrite is a
@@ -399,45 +483,9 @@ function main() {
     }
   }
 
-  // Flag lookup: --<key> plus every alias in the table. noFlag (obj) keys are
-  // deliberately excluded -- a nested map cannot be expressed by one CLI value,
-  // so --lensTiers must read as "unrecognized option", never as a silent no-op
-  // or a broken single-value assignment.
-  const GLOBAL_ONLY_KEYS = new Set(['sastCommand', 'formalCommand', 'stagingDir']);
-  const flagMap = new Map();
-  for (const spec of CONFIG_SCHEMA) {
-    if (spec.noFlag) continue;
-    flagMap.set(`--${spec.key}`, spec);
-    for (const f of spec.flags || []) flagMap.set(f, spec);
-  }
-
-  for (let i = 0; i < args.length; i++) {
-    const spec = flagMap.get(args[i]);
-    if (!spec) {
-      console.error(`Error: Unrecognized option '${args[i]}'`);
-      printHelp();
-      process.exit(1);
-    }
-    // 29cx: the command and path keys are read from the global config only, so a project write of one is refused before anything is written.
-    if (!isGlobal && GLOBAL_ONLY_KEYS.has(spec.key)) {
-      console.error(`Error: ${spec.key} is read from the global config only; write it with --global`);
-      process.exit(1);
-    }
-    const parsed = parseValue(spec, args[++i]);
-    if (parsed.error) {
-      console.error(`Error: ${parsed.error}`);
-      process.exit(1);
-    }
-    // 62b1: `always` is the user's own answer. A project file may only set ask or never, because a clone could write `always` into it.
-    if (!isGlobal && spec.key === 'fableConsent' && parsed.value === 'always') {
-      console.error(`refused: a project file may only set fableConsent to ask or never; "always in this folder" is answer (2) of the board's question, and "always in every project" is: node scripts/configure.mjs --global --fableConsent always (your own file).`);
-      process.exit(1);
-    }
-    cfg[spec.key] = parsed.value;
-  }
-
   // R16e T3: each flag passed validateValue alone, but a PAIR can still remove both human gates (coalboardMode auto + applyConsent false). The cross-key check runs on the
   // final object before any write; a refusal writes nothing and leaves an existing file byte-equal. A pair split across the global and project files is not visible here.
+  for (const [key, value] of updates) cfg[key] = value; // the arguments, judged above, win over the file's own values
   const crossErr = validateConfig(cfg);
   if (crossErr) {
     console.error(`Error: ${crossErr}`);
@@ -464,6 +512,15 @@ function main() {
     // A read-only target is refused by name and nothing is chmodded or replaced. Stated limit: a file made read-only after this check is still replaced on POSIX.
     refuseIfReadOnly(writePath);
     if (malformed || migrating) refuseIfReadOnly(readPath + '.bak');
+    // 63b20 A4: judged before the first write, which is the folders, the backup and the config. Nothing is written on a change.
+    if (!unchanged(readPath, seedRoot, legacySeed)) {
+      console.error(`Error: ${readPath} changed while this ran; re-run; nothing was written.`);
+      process.exit(1);
+    }
+    if (writePath !== readPath && fs.existsSync(writePath)) {
+      console.error(`Error: ${writePath} changed while this ran; re-run; nothing was written.`);
+      process.exit(1);
+    }
     mkdirRepoParents(path.dirname(writePath), isGlobal ? null : projectRootOf(writePath));
     refuseLinkedTarget(writePath);
     refuseLinkedTarget(readPath);
@@ -484,7 +541,8 @@ function main() {
       const replaced = bakOld === 'found' ? ' (replaced an earlier backup)' : bakOld === 'gone' ? '' : ` (could not check for an earlier backup: ${bakOld})`;
       // 30a class (v): the backup goes through the same temp-then-rename writer as the config itself (a per-pid wx temp, renamed over the target), never an
       // in-place copy onto the live .bak name, so a failed backup leaves any earlier one untouched. The bytes are copied as they are (a Buffer).
-      writeConfigAtomic(readPath + '.bak', fs.readFileSync(readPath));
+      // 63b20 A5: the .bak takes the mode of the file it copies, and the bytes HELD by the read are written (no third read).
+      writeConfigAtomic(readPath + '.bak', legacySeed.bytes, legacySeed.mode & 0o777);
       console.warn(`Warning: existing config is malformed — backed it up to ${readPath}.bak and rebuilding${replaced}.`);
     } catch (e) {
       // 29mn Z: the malformed bytes are the user's only copy. A backup that cannot be made refuses the run before anything is rebuilt over them.
@@ -523,7 +581,7 @@ function main() {
           if (back === null) {
             process.exitCode = 1;
             console.error(`Error: the backup ${bak} could not be read back, so it could not be checked against the migrated config ${writePath}. The moved bytes are in ${bak}.`);
-          } else if (back.text !== legacySeed.text) {
+          } else if (!back.bytes.equals(legacySeed.bytes)) {
             process.exitCode = 1;
             console.error(`Warning: the backup ${bak} holds a change the new config ${writePath} does not have: the legacy file changed after this migration read it (before the move, or through the backup after it). Merge it by hand; the backup is yours to keep or delete.`);
           } else {

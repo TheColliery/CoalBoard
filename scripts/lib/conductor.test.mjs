@@ -1105,13 +1105,15 @@ test('29se T-29mg-N1: a planted update-stamp temp this run did not create surviv
     const planted = path.join(stampDir, `update-check.${PID}.tmp`);
     fs.writeFileSync(planted, 'not ours');
     const pin = path.join(home, 'pin-pid.cjs');
-    fs.writeFileSync(pin, `Object.defineProperty(process, 'pid', { value: ${PID}, configurable: true });\n`);
+    fs.writeFileSync(pin, `Object.defineProperty(process, 'pid', { value: ${PID}, configurable: true });
+const fsm = require('fs'); const realOpenM = fsm.openSync; fsm.openSync = function (p, ...rest) { if (String(p).endsWith('.${PID}.tmp')) fsm.writeFileSync(${JSON.stringify(path.join(home, 'reached.mark'))}, 'x'); return realOpenM.call(fsm, p, ...rest); };\n`);
     const r = spawnSync(process.execPath, ['--require', pin, HOOK], {
       input: JSON.stringify({ hook_event_name: 'SessionStart' }), cwd: home,
       env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: 'utf8', timeout: 20000,
     });
     assert.equal(r.status, 0);
-    assert.match(r.stdout, /self-update due/, 'the stamp write is reached: the first run is due');
+    assert.ok(fs.existsSync(path.join(home, 'reached.mark')), 'the stamp write is reached');
+    assert.doesNotMatch(r.stdout, /self-update due/, 'a write that fails prints no line');
     assert.equal(fs.readFileSync(planted, 'utf8'), 'not ours', 'the file this run did not create is still there');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
@@ -1133,7 +1135,7 @@ test('29se M1: a write that fails after the exclusive create removes the temp th
       `const realOpen = fs.openSync, realWrite = fs.writeFileSync;`,
       `const ours = new Set();`,
       `const boom = () => { const e = new Error('simulated write failure'); e.code = 'ENOSPC'; return e; };`,
-      `fs.openSync = function (p) { const fd = realOpen.apply(this, arguments); if (want(p)) ours.add(fd); return fd; };`,
+      `fs.openSync = function (p) { if (want(p)) realWrite(${JSON.stringify(path.join(home, 'reached.mark'))}, 'x'); const fd = realOpen.apply(this, arguments); if (want(p)) ours.add(fd); return fd; };`,
       `fs.writeFileSync = function (p) {`,
       `  if (typeof p === 'number' && ours.has(p)) { ours.delete(p); fs.closeSync(p); throw boom(); }`,
       `  if (want(p)) { fs.closeSync(realOpen(p, 'wx')); throw boom(); }`,
@@ -1146,7 +1148,8 @@ test('29se M1: a write that fails after the exclusive create removes the temp th
     });
     assert.equal(r.status, 0);
     assert.equal(r.stderr, '', 'fail-silent: nothing on stderr');
-    assert.match(r.stdout, /self-update due/, 'the stamp write is reached: the first run is due');
+    assert.ok(fs.existsSync(path.join(home, 'reached.mark')), 'the stamp write is reached');
+    assert.doesNotMatch(r.stdout, /self-update due/, 'a write that fails prints no line');
     assert.equal(fs.existsSync(temp), false, 'the temp this run created is removed after the failed write');
     assert.equal(fs.existsSync(path.join(stampDir, 'update-check')), false, 'no stamp was written');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
