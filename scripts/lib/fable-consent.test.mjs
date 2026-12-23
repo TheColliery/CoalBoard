@@ -70,3 +70,9 @@ test('the shared block is found between its markers, and a missing marker reads 
   assert.equal(sharedBlock(text), '// <fable-consent-shared: decideFable>\nBODY\n// </fable-consent-shared: decideFable>');
   assert.equal(sharedBlock('no markers here'), null);
 });
+
+test('fableValue reads a word with stray spaces or capitals as that word (63b20 C3)', () => {
+  assert.equal(fableValue(' Always '), 'always');
+  assert.equal(fableValue(' NEVER '), 'never');
+  assert.equal(fableValue(' bogus '), undefined);
+});
