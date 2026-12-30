@@ -586,6 +586,7 @@ const BAD_BODIES = [
   ['a non-string target', (s) => JSON.stringify({ root: s.fp, targets: [1] }), 'wrong shape'],
   ['a missing targets key', (s) => JSON.stringify({ root: s.fp }), 'wrong shape'],
   ['a leading U+FFFD', (s) => NOT_TEXT + JSON.stringify({ root: s.fp, targets: ['a.js'] }), 'U+FFFD'],
+  ['a U+FFFD inside a target name', (s) => JSON.stringify({ root: s.fp, targets: ['a' + NOT_TEXT + '.js'] }), 'U+FFFD'],
 ];
 for (const [label, body, fragment] of BAD_BODIES) {
   test('29ck: a file with ' + label + ' is refused, exit 2, one stderr line that names the problem, and the content is never echoed', (t) => {

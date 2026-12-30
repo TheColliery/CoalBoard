@@ -6,6 +6,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { physical, isInside, findMarkedRoot, ownedByRunner } = require('./project-root.js');
+// A home that is not an absolute path is no home: the walk then stops at the top folder of the disk (user-home.js).
+const { userHome, walkHome } = require('./user-home.js');
 
 const MAX_LEVELS = 40;
 
@@ -23,14 +25,15 @@ function isBelow(dir, root) {
 // up to and including the project root: the opened folder (CLAUDE_PROJECT_DIR when it holds the working folder, else the working folder) when a .git sits in it, else the nearest folder above it that a .git the runner owns marks, else the opened folder; and never above that folder.
 // Nothing above that root is ever read.
 function configLevels(cwd, home, projectDir) {
+  const stop = walkHome(home, cwd);
   const here = physical(cwd);
-  const homeAbs = physical(home);
+  const homeAbs = physical(stop);
   const outside = !isInside(here, homeAbs);
   let top = null;
   if (outside) {
     const named = typeof projectDir === 'string' && projectDir !== '' ? physical(projectDir) : null;
     const start = named !== null && isBelow(here, named) && !isInside(named, homeAbs) ? named : here;
-    top = findMarkedRoot(start, home, () => false) ?? start;
+    top = findMarkedRoot(start, stop, () => false) ?? start;
   }
   const levels = [];
   for (let dir = here; levels.length < MAX_LEVELS && dir !== homeAbs; dir = path.dirname(dir)) {
@@ -43,20 +46,23 @@ function configLevels(cwd, home, projectDir) {
 // The notice for a config that exists above the project root and is not read. null when nothing is skipped.
 // hasConfig(dir) says whether a folder holds a config file; canonicalRel is the path a config belongs at.
 function notReadLine(cwd, home, projectDir, hasConfig, canonicalRel) {
+  const stop = walkHome(home, cwd);
   const here = physical(cwd);
-  const homeAbs = physical(home);
+  const homeAbs = physical(stop);
   if (isInside(here, homeAbs)) return null;
   const { levels, top } = configLevels(cwd, home, projectDir);
   if (levels.some((d) => hasConfig(d))) return null;
-  const old = findMarkedRoot(here, home, hasConfig, true);
+  const old = findMarkedRoot(here, stop, hasConfig, true);
   if (old === null || old === homeAbs) return null;
   // The search reads at most MAX_LEVELS folders, the working folder first: a config further up was never searched, so no notice names it.
   let depth = 0;
   for (let dir = here; dir !== old && depth < MAX_LEVELS; dir = path.dirname(dir)) depth++;
   if (depth >= MAX_LEVELS) return null;
-  const homeWord = path.dirname(homeAbs) === homeAbs
-    ? 'is not counted as inside your home folder, which is the top folder of the disk'
-    : 'is outside your home folder';
+  const homeWord = userHome(home) === null
+    ? 'is not counted as inside your home folder, because no home folder could be read'
+    : path.dirname(homeAbs) === homeAbs
+      ? 'is not counted as inside your home folder, which is the top folder of the disk'
+      : 'is outside your home folder';
   const topName = oneLine(top);
   const oldGit = path.join(old, '.git');
   if (ownedByRunner(old, oldGit)) { // confirmed as the runner's: the project folder below it has a .git, so that one marks the project

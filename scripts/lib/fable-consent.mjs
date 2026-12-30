@@ -15,7 +15,7 @@ import fs from 'node:fs';
 // <fable-consent-shared: decideFable>
 // (the conductor inlines this block verbatim: edit it here, then mirror it there)
 function fableValue(v) {
-  const s = typeof v === 'string' ? v.toLowerCase() : '';
+  const s = typeof v === 'string' ? v.trim().toLowerCase() : '';
   return s === 'ask' || s === 'always' || s === 'never' ? s : undefined; // anything else reads as absent
 }
 // A folder record counts when the schema is 1, the path matches, and the inode matches: a record with an inode counts only on an equal inode, and a record with none (null) counts only where the folder reports none now (62b7: both directions fall toward asking).

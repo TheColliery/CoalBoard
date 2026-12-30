@@ -316,6 +316,25 @@ for (const hook of SURFACES) {
     assert.ok(!r.stdout.includes(ASK_FIRST), `a lowering is not a raise: ${r.stdout}`);
   });
 
+  // 63b20 F5: a blank at either end and a capital are the same word as the list's own spelling, so the lowering is read as a lowering.
+  test(`${hook}: a project rigor "relaxed " with a trailing blank is the lowering it says, and asks nothing (63b20 F5)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeProject(sb, { rigor: 'relaxed ' });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `a lowering with a blank is not a raise: ${r.stdout}`);
+  });
+
+  test(`${hook}: a project rigor "Relaxed" in another capital is the lowering it says, and asks nothing (63b20 F5)`, (t) => {
+    const sb = sandbox(t);
+    writeGlobal(sb, { coalboardMode: 'auto' });
+    writeProject(sb, { rigor: 'Relaxed' });
+    const r = run(hook, sb, prompt(TRIP));
+    assertClean(r);
+    assert.ok(!r.stdout.includes(ASK_FIRST), `a lowering in another capital is not a raise: ${r.stdout}`);
+  });
+
   test(`${hook}: control, the same rigor nasa in the user file and the project file asks nothing (63b1)`, (t) => {
     const sb = sandbox(t);
     writeGlobal(sb, { coalboardMode: 'auto', rigor: 'nasa' });
