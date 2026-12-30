@@ -2,7 +2,7 @@
 
 All notable changes to CoalBoard are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (the canonical version lives in `.claude-plugin/plugin.json`).
 
-## [3.0.3] - 2026-12-23
+## [3.0.3] - 2026-12-31
 
 Configure refuses a config it cannot read as UTF-8 text, and a home folder that is not an absolute path counts as none
 
