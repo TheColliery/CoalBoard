@@ -44,7 +44,7 @@ export function buildDist(distRoot = DIST, srcRoot = ROOT) {
 }
 
 // Both sides through realpath: Node resolves import.meta.url to the real file, while argv keeps the path it was typed through, so a junction or
-// symlink would make the build a silent no-op (exit 0). scripts/lib/link-check.mjs carries the same guard (29bo M1).
+// symlink would make the build a silent no-op (exit 0).
 function isMainModule() {
   if (!process.argv[1]) return false;
   try { return fs.realpathSync.native(process.argv[1]) === fs.realpathSync.native(fileURLToPath(import.meta.url)); } catch { return false; }

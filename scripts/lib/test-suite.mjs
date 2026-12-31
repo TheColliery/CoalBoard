@@ -6,8 +6,9 @@
 // (the first always runs), under the heap cap (NODE_OPTIONS, inherited by every process a test starts), a clock per test, an optional clock per file and a whole-run
 // deadline that kills the tree. The EXPECTED NAME of a file is any test name of its own: a file whose only result line names the FILE itself is VACUOUS, its own status
 // beside PASS, FAIL, SKIP and NOT-RUN, and the run is RED whatever the exit code was. The one summary line reconciles the five counts against the roster.
-// NAMED OPEN (wave-run.mjs states it): no per-file floor of expected tests is kept here, so a test that exits 0 AFTER another test already passed, from a timer the runner
-// never sees finish, reads as a PASS with the tests that completed; no TAP reader can see a test that vanished before it reported.
+// THE FLOORS (09c): scripts/test-expect.json keeps the fewest tests each roster file may report, one per file; runSuite hands them to runWaves (the canon's rule:
+// written by --write-floors from a green run only, never lowered). A file that reports fewer ends RED, so a test that exits 0 after another test passed, or a test
+// taken out, is seen. Not seen by a floor: a test swapped for another while the file keeps its count; a floors map that does not match the roster is refused by runWaves.
 //
 // EVERY ROSTER FILE RUNS IN A WAVE, under the whole-run deadline (09b): the canon wave-run.test.mjs used to fail inside a wave (its recorder child inherited the stdout-sync
 // preload) and the room ran it SOLO, one at a time after the waves and outside the deadline; the re-adopted canon (K3, .github aea4db7) passes under the runner, so the
@@ -36,7 +37,8 @@ export function driftProblems(repo, tests, dirs = ['scripts', 'scripts/lib']) {
 }
 
 // Run the roster. `limits` is { heapMb, fileTimeoutMs, deadlineMs, fileClockMs? }: the room's numbers, never defaulted here. Returns the exit code (0 green, 1 red).
-export async function runSuite({ repo, tests, limits, env = process.env, serial = false, out = console.log, err = console.error }) {
+// `floors` (the test-expect.json map, or undefined to judge no floor) goes to runWaves; `onRun(run)`, when given, sees the whole run once it has ended (test.mjs writes the floors from it).
+export async function runSuite({ repo, tests, limits, env = process.env, serial = false, floors, onRun, out = console.log, err = console.error }) {
   const problems = driftProblems(repo, tests);
   if (problems.length) {
     for (const p of problems) err(`test runner: ${p}`);
@@ -51,11 +53,12 @@ export async function runSuite({ repo, tests, limits, env = process.env, serial 
   };
   let run;
   try {
-    run = await runWaves({ files: tests, cwd: repo, env, serial, onEvent, ...limits });
+    run = await runWaves({ files: tests, cwd: repo, env, serial, onEvent, floors, ...limits });
   } catch (e) {
     err(`test runner: the suite did not run — ${e && e.message ? e.message : 'error'}`);
     return 1;
   }
+  if (onRun) onRun(run);
   for (const r of run.results) {
     if (r.status === STATUS.PASS || r.status === STATUS.SKIP) continue;
     out(`${r.status} ${r.name}: ${r.reason}`);

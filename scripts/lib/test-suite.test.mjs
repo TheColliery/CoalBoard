@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { driftProblems, runSuite } from './test-suite.mjs';
+import { writeFloors } from './wave-run.mjs';
 
 const LIMITS = { heapMb: 512, fileTimeoutMs: 20000, deadlineMs: 60000 };
 
@@ -108,4 +109,27 @@ test('drift is loud in BOTH directions and nothing runs: a listed file that is m
   assert.equal(orphan.code, 1);
   assert.match(orphan.err, /test runner: 1 on-disk test\(s\) NOT in the suite — scripts\/lib\/extra\.test\.mjs\. Add to scripts\/test\.mjs\./);
   assert.deepEqual(driftProblems(repo, ['scripts/ok.test.mjs', 'scripts/lib/extra.test.mjs']), []);
+});
+
+test('a file that reports fewer tests than its floor turns the suite RED and names the floor', async (t) => {
+  const repo = repoWith(t, ['ok.test.mjs']);
+  const out = [];
+  const err = [];
+  const code = await runSuite({ repo, tests: ['scripts/ok.test.mjs'], limits: LIMITS, serial: true, floors: { 'scripts/ok.test.mjs': 2 }, out: (s) => out.push(s), err: (s) => err.push(s) });
+  assert.equal(code, 1, out.join('\n') + err.join('\n'));
+  assert.match(out.join('\n'), /^FAIL scripts\/ok\.test\.mjs: reported 1 test\(s\), under its floor of 2: /m);
+});
+
+test('a run that is not green writes no floors: the floors file keeps its bytes when the run is red', async (t) => {
+  const repo = repoWith(t, ['ok.test.mjs', 'vacuous.test.mjs']);
+  const floorsFile = path.join(repo, 'scripts', 'test-expect.json');
+  const before = JSON.stringify({ floors: { 'scripts/ok.test.mjs': 1, 'scripts/vacuous.test.mjs': 1 } }) + '\n';
+  fs.writeFileSync(floorsFile, before);
+  let run = null;
+  const code = await runSuite({ repo, tests: ['scripts/ok.test.mjs', 'scripts/vacuous.test.mjs'], limits: LIMITS, serial: true, onRun: (r) => { run = r; }, out: () => {}, err: () => {} });
+  assert.equal(code, 1, 'the vacuous file makes the run red');
+  assert.ok(run, 'onRun saw the run');
+  const w = writeFloors(floorsFile, run);
+  assert.equal(w.ok, false);
+  assert.equal(fs.readFileSync(floorsFile, 'utf8'), before, 'the floors file is unchanged');
 });
