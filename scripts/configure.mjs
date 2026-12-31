@@ -53,7 +53,6 @@
 //     same folders; when no config is found, main prints the NOT READ line
 //     (the config above the project folder that the hook will not read).
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import { createRequire } from 'module';
 import { spawnSync } from 'child_process';
