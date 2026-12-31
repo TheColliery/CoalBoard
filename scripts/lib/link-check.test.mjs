@@ -1,474 +1,232 @@
-// r34 CW-017. Tests for scripts/lib/link-check.mjs against CWK-098's measured slug
-// oracle (scratchpad/r34/ref/slug-oracle-2026-09.test-vectors.json -- untracked, so the
-// 39 vectors are embedded here verbatim, invisible code points as explicit \u escapes
-// where a literal character risks silent mis-transcription).
-import { test } from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, writeFileSync, mkdirSync, existsSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import { anchors, links } from './link-check.mjs';
 
-// testing.md MUST: every spawn in a test has a finite clock.
-const CALL_TIMEOUT_MS = 30000; // measured 2026-10-17 on this box: git init max 215 ms, git add max 216 ms, git commit max 429 ms, the link-check engine on one file max 167 ms (n=5 each); ~70x the slowest call, ~180x the engine
-const CALL_KILL = 'SIGKILL';
-import { fileURLToPath } from 'node:url';
-import { slug, renderInline, anchorsFor, checkFile, Anchorer, codeSpanParts, CODE_SPAN_SCAN_MAX } from './link-check.mjs';
-import { gitEnv } from './git-env.mjs';
-import { removeTree } from './test-teardown.mjs';
-
-// CWK-120 row 5 (CodeRabbit 4045387921): a numeric entity above 0x10FFFF must not crash the
-// gate with a RangeError -- it must fall through unchanged (the same "m" fallback the
-// unrecognized-named-entity branch already uses).
-test('renderInline: a numeric entity above the Unicode maximum does not throw', () => {
-  assert.doesNotThrow(() => renderInline('note &#1114112; note'), 'RangeError from String.fromCodePoint must not escape');
-  assert.equal(renderInline('note &#1114112; note').includes('&#1114112;'), true, 'an out-of-range entity is left as-is, not silently dropped');
-});
-
-
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const ENGINE = path.resolve(REPO_ROOT, 'scripts/lib/link-check.mjs');
-// CWK-120 row 6 hermetic follow-through: a temp-repo git spawn in these tests must not
-// inherit GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE from whatever invoked "node --test" --
-// e.g. these tests running inside the repo's own pre-commit hook, which sets all three.
-
-// hooks-safety.md section 7 (t170 #2): every child -- the engine and the git it is set up with -- gets HOME/USERPROFILE/TMPDIR/TMP/TEMP inside a sandbox folder that is removed
-// with the test. The folder is separate from the test's own repo, so the repo's tracked-file list is unchanged.
-// Memoised per test, so a test that spawns several children shares one sandbox. sandboxVars() returns an object literal of named keys over names declared once, which is the shape
-// the git spawn census reads whole (verify.mjs).
-const SANDBOXES = new WeakMap();
-function boxFor(t) {
-  if (!SANDBOXES.has(t)) {
-    const root = mkdtempSync(path.join(tmpdir(), 'link-check-env-'));
-    t.after(() => removeTree(root));
-    const homeDir = path.join(root, 'home');
-    const tmpDir = path.join(root, 'tmp');
-    mkdirSync(homeDir, { recursive: true });
-    mkdirSync(tmpDir, { recursive: true });
-    SANDBOXES.set(t, { home: homeDir, tmp: tmpDir });
-  }
-  return SANDBOXES.get(t);
+const CLI = path.join(import.meta.dirname, 'link-check.mjs');
+const MADE = [];
+after(() => { for (const d of MADE) fs.rmSync(d, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }); });
+const child = (box, cmd, args, cwd, more = {}) => spawnSync(cmd, args, { cwd, encoding: 'utf8', timeout: 60000,
+  env: { ...more, PATH: more.PATH ?? process.env.PATH, SystemRoot: process.env.SystemRoot, GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: box, HOME: box, USERPROFILE: box, TEMP: box, TMP: box, TMPDIR: box } });
+// a repository that tracks `files`, with `loose` beside them on the disk
+function repo(files, loose = {}, { git = true } = {}) {
+  const made = fs.mkdtempSync(path.join(os.tmpdir(), 'link-check-'));
+  MADE.push(made);
+  const box = fs.realpathSync.native(made);
+  const root = path.join(box, 'r');
+  const put = (set) => { for (const [f, text] of Object.entries(set)) { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), text); } };
+  put(files);
+  if (git) for (const a of [['init', '-q', '--template=', '.'], ['add', '-A']]) assert.equal(child(box, 'git', a, root).status, 0);
+  put(loose);
+  return { box, root, run: (args = [], cwd = root, env = {}) => { const r = child(box, process.execPath, ['--max-old-space-size=256', CLI, ...args], cwd, env); return { code: r.status, out: r.stdout.replaceAll('\\', '/'), err: r.stderr }; } };
 }
-function sandboxVars(t) {
-  const box = boxFor(t);
-  const home = box.home;
-  const tmp = box.tmp;
-  return { HOME: home, USERPROFILE: home, TMPDIR: tmp, TMP: tmp, TEMP: tmp };
-}
+const to = (text) => links(text).map((l) => l.to);
 
-// The 39 canonical vectors (10 census, 29 probe), from slug-oracle-2026-09.test-vectors.json.
-const VECTORS = [
-  { where: 'CoalMine-README:145', heading: 'Commands', anchor: 'commands', needsHistory: false },
-  { where: 'CoalHearth-README:3', heading: '🔥 CoalHearth', anchor: '-coalhearth', needsHistory: false },
-  { where: 'CoalMine-README:171', heading: '⚙\uFE0F Configure (.coalmine.json)', anchor: '\uFE0F-configure-coalminejson', needsHistory: false },
-  { where: 'CoalHearth-README:83', heading: 'Claude Code — validated', anchor: 'claude-code--validated', needsHistory: false },
-  { where: 'CoalHearth-README:118', heading: 'Gemini CLI · Copilot CLI · Devin CLI · Kiro · Augment — works with (config-only ports)', anchor: 'gemini-cli--copilot-cli--devin-cli--kiro--augment--works-with-config-only-ports', needsHistory: false },
-  { where: 'CoalMine-README:139', heading: '3. Verify & Uninstall', anchor: '3-verify--uninstall', needsHistory: false },
-  { where: 'CoalMine-CHANGELOG:394', heading: '[3.8.4] — 2026-07-02', anchor: '384--2026-07-02', needsHistory: false },
-  { where: 'CoalMine-README:119', heading: 'Option A3 — claude.ai (web / desktop app)', anchor: 'option-a3--claudeai-web--desktop-app', needsHistory: false },
-  { where: 'CoalBoard-CHANGELOG:98', heading: 'Fixed (carve round 4 — the confirmation-wave REGRESSION, `1e66b4e`\'s own 4 lines)', anchor: 'fixed-carve-round-4--the-confirmation-wave-regression-1e66b4es-own-4-lines', needsHistory: false },
-  { where: 'CoalMine-CHANGELOG:30', heading: 'Fixed', anchor: 'fixed-1', needsHistory: true },
-  { where: 'PROBE:1', heading: 'tab\tbetween', anchor: 'tabbetween', needsHistory: false },
-  { where: 'PROBE:2', heading: 'two  spaces', anchor: 'two--spaces', needsHistory: false },
-  { where: 'PROBE:4', heading: 'nbsp\u00A0inside', anchor: 'nbspinside', needsHistory: false },
-  { where: 'PROBE2:17', heading: 'ideo\u3000space zs', anchor: 'ideospace-zs', needsHistory: false },
-  { where: 'PROBE:5', heading: 'trailing bang !', anchor: 'trailing-bang-', needsHistory: false },
-  { where: 'PROBE2:21', heading: 'snake_case_word raw', anchor: 'snake_case_word-raw', needsHistory: false },
-  { where: 'PROBE:25', heading: 'an _uemph_ word', anchor: 'an-uemph-word', needsHistory: false },
-  { where: 'PROBE:24', heading: 'an *emph* and **strong** word', anchor: 'an-emph-and-strong-word', needsHistory: false },
-  { where: 'PROBE:13', heading: 'hyphen--run---kept', anchor: 'hyphen--run---kept', needsHistory: false },
-  { where: 'PROBE:11', heading: 'en – dash', anchor: 'en--dash', needsHistory: false },
-  { where: 'PROBE:14', heading: 'หัวข้อ การติดตั้ง', anchor: 'หัวข้อ-การติดตั้ง', needsHistory: false },
-  { where: 'PROBE:15', heading: '日本語 テスト', anchor: '日本語-テスト', needsHistory: false },
-  { where: 'PROBE:16', heading: 'ÉCOLE ΣΟΦ', anchor: 'école-σοφ', needsHistory: false },
-  { where: 'PROBE3:4', heading: 'wordΣ end', anchor: 'wordσ-end', needsHistory: false },
-  { where: 'PROBE2:19', heading: 'İstanbul case', anchor: 'i̇stanbul-case', needsHistory: false },
-  { where: 'PROBE:17', heading: 'x² squared', anchor: 'x-squared', needsHistory: false },
-  { where: 'PROBE2:12', heading: 'digit ٣ nd', anchor: 'digit-٣-nd', needsHistory: false },
-  { where: 'PROBE3:1', heading: 'circled Ⓐ so', anchor: 'circled-ⓐ-so', needsHistory: false },
-  { where: 'PROBE:20', heading: '👨\u200D💻 zwj coder', anchor: '\u200D-zwj-coder', needsHistory: false },
-  { where: 'PROBE2:7', heading: 'zw\u200Cnj cf', anchor: 'zw\u200Cnj-cf', needsHistory: false },
-  { where: 'PROBE2:6', heading: 'zw\u200Bsp cf', anchor: 'zwsp-cf', needsHistory: false },
-  { where: 'PROBE:21', heading: '1\uFE0F\u20E3 keycap one', anchor: '1\uFE0F\u20E3-keycap-one', needsHistory: false },
-  { where: 'PROBE:26', heading: 'see [the docs](https://example.com) now', anchor: 'see-the-docs-now', needsHistory: false },
-  { where: 'PROBE:27', heading: 'html <code>tag</code> inside', anchor: 'html-tag-inside', needsHistory: false },
-  { where: 'PROBE:29', heading: 'amp &amp; entity', anchor: 'amp--entity', needsHistory: false },
-  { where: 'PROBE2:23', heading: 'num &#35; entity raw', anchor: 'num--entity-raw', needsHistory: false },
-  { where: 'PROBE:28', heading: 'escaped \\* star', anchor: 'escaped--star', needsHistory: false },
-  { where: 'PROBE2:15', heading: 'math = < > | ~ sm', anchor: 'math------sm', needsHistory: false },
-  { where: 'PROBE:33', heading: 'Duplicate Heading 1', anchor: 'duplicate-heading-1-1', needsHistory: true },
-];
-
-test('RED-FIRST: a naive [^\\w -]+run-collapse slug fails an oracle vector', () => {
-  const naive = (s) => s.toLowerCase().replace(/[^\w -]/g, '').replace(/\s+/g, '-');
-  const v = VECTORS.find((x) => x.where === 'CoalHearth-README:83'); // em dash between two spaces
-  assert.notEqual(naive(v.heading), v.anchor, 'the naive slug was expected to diverge from GitHub here');
-  assert.equal(slug(renderInline(v.heading)), v.anchor, 'the oracle slug must still match');
+test('a sample in a list item makes no anchor, so a link to one is still a finding', () => {
+  for (const t of ['- a\n\n      <a id="x">', '- a\n  - b\n\n        <a name="x">', '- a\n\n      x\n---', '-     <a id="x">']) assert.equal(anchors(t).has('x'), false, t);
+  for (const t of ['- a\n\n  <a id="x">', '- a\n\n    <a id="x">']) assert.equal(anchors(t).has('x'), true, t);
 });
 
-test('oracle vectors: slug(renderInline(heading)) matches GitHub, per CWK-098', () => {
-  for (const v of VECTORS) {
-    if (v.needsHistory) continue; // the two duplicate-suffix rows, replayed below
-    assert.equal(slug(renderInline(v.heading)), v.anchor, v.where);
+test('a destination is read as CommonMark reads it, in each shape a link has', () => {
+  for (const [text, want] of [
+    ['[a](x.md) ![b](y.png "t") [c]( z.md \'t\' )', ['x.md', 'y.png', 'z.md']],
+    ['[a](<a b.md>) [b](<c(1.md> "t") [c](<d\\>e.md>)', ['a b.md', 'c(1.md', 'd>e.md']],
+    ['[a](x(1).md) [b](x\\).md) [c](a\\_b.md)', ['x(1).md', 'x).md', 'a_b.md']],
+    ['[![b](in.png)](out.md)', ['in.png', 'out.md']],
+    ['[a](x.md?a=1&amp;b=2) [t](x.md (title))', ['x.md?a=1&b=2', 'x.md']],
+    ['[a](x&constructor;.md) [b](x&AMP;y.md)', ['x&constructor;.md', 'x&y.md']],
+    ['[r]: x.md "t"\n> [q]: <a b.md>\n[^1]: a note', ['x.md', 'a b.md']],
+    ['<a href="x.md">x</a> <img alt="" src=\'y.png\'> <i data-src="no">', ['x.md', 'y.png']],
+    ['[a](x.md\n"title on the next line")', ['x.md']],
+    ['array[0](see below) \\[a](no.md) a](no.md)', []],
+    ['`[a](no.md)` ``[b](`no.md)``\n```\n[c](no.md)\n```\n- 1\n\n  ~~~\n  [d](no.md)\n  ~~~', []],
+    ['[a]()', ['']],
+    ['[a](x.md "[b](no.md)") [c](y.md (z) ) [d](z.md "t" no)', ['x.md', 'y.md']],
+    ['<a title="a href=no.md" href=x.md>x</a>', ['x.md']],
+    ['<a title="x > y" href=x.md> <a title="href=\'no.md\'"> <a title=\'src="no.md"\' href="y.md">', ['x.md', 'y.md']],
+    ['<a\n  href="x.md" title="t">x</a> don\'t <img alt=\'\' src=y.png>', ['y.png', 'x.md']],
+    ['<a\n  title="href=\'no.md\'"\n  data-to=\'src="no.md"\' href="x.md"\n  alt="href=\'no.md\'>\n', ['x.md']],
+    ['<a\n  title="t" href = "x.md" id="y" src=\'y.md\'>', ['x.md', 'y.md']],
+    ['[a](x.md \'<img src="no.png">\') <img src="y.png"> [b](z.md)', ['x.md', 'z.md', 'y.png']],
+    ['[a](x.md "unfinished) [b](y.md)', ['x.md', 'y.md']],
+    ['[r]: x.md "[b](no.md) <img src=\'no.png\'>"\n[q]: y.md [b](z.md)', ['x.md', 'y.md', 'z.md']],
+    ['[a](w.md "t")\n[r]: x.md "[b](no.md)"\n[q]: y.md "t" [c](z.md)', ['w.md', 'x.md', 'y.md', 'z.md']],
+    ['<a class="href=no.md" href=x.md id=y>x</a> <img src = y.png> src=no.png', ['x.md', 'y.png']],
+    ['    [a](no.md)\n\n\t[b](no.md)\n    [c](no.md)\n\ntext\n    [d](x.md)\n\n- item\n\n    [e](y.md)\n\n      [f](z.md)', ['x.md', 'y.md', 'z.md']],
+    [`[a](${'('.repeat(32)}${')'.repeat(32)}) [b](${'('.repeat(33)}${')'.repeat(33)})`, ['('.repeat(32) + ')'.repeat(32)]],
+  ]) assert.deepEqual(to(text), want, text);
+  assert.deepEqual(links('one\n\n[a](x)'), [{ to: 'x', line: 3 }]);
+  assert.deepEqual(to('[a](x\u{a0}"t")'), ['x\u{a0}"t"'], 'a no-break space ends no destination');
+  // a link's text may begin on a line above, in one paragraph only
+  assert.deepEqual(links('see [the\nlong\nname](x) y](z)'), [{ to: 'x', line: 3 }]);
+  // a link holds no other link: the outer brackets are text, on one line or on three; a picture in a link stays, and so does a link in a picture's text
+  for (const nl of ['', '\n']) {
+    assert.deepEqual(to(`[a${nl}[b](x)${nl}](y)`), ['x']);
+    assert.deepEqual(to(`[a${nl}![b](x)${nl}](y)`), ['x', 'y']);
+    assert.deepEqual(to(`![a${nl}[b](x)${nl}](y)`), ['x', 'y']);
+    assert.deepEqual(to(`[a${nl}\\\\![b](x)${nl}](y) [a${nl}\\![b](x)${nl}](y)`), ['x', 'y', 'x']);
+    assert.deepEqual(to(`[a${nl}[b [c](x) d](y) [e](z)${nl}](w) [f](v)`), ['x', 'z', 'v']);
   }
+  for (const inner of ['', 'z', 'z(z)', 'z (t)']) assert.deepEqual(to(`[a [b](${inner}\nc](x)`), [inner.split(' ')[0], 'x']); // the inner one is no link, so the outer one is
+  // a closed code span ends no paragraph, before the link or in its text; and a < inside an address ends the address
+  assert.deepEqual(to('Run `c` and see [the\nguide](x) [a ``d ` e``\nb](y) <https:[c](z)<b>'), ['x', 'y', 'z']);
+  // a tag or an address binds before a bracket: a bracket in one opens and closes nothing, and a link in an attribute is none
+  assert.deepEqual(to('[a <span title="]">b</span>](x) [<https://e.example/]>](y) <i title="[c](z)">'), ['x', 'y']);
+  assert.deepEqual(to('[a <img src="p.png" alt="]">](x) a < b [c](y) > d'), ['x', 'y', 'p.png']);
+  assert.deepEqual(to('[a\n[b]: x "t"\nc](y)'), ['x', 'y']); // a definition's shape does not end a paragraph
+  for (const t of ['[a\n\nb](x)', '[a\n# b](x)', '[a\n- b](x)', '[a\n1. b](x)', '[a\n***\nb](x)', '[a\n---\nb](x)', '[a\n===\nb](x)', '# [a\nb](x)', '[a\n> b](x)', '`[a\nb](x)`', '[a\n```\n```\nb](x)']) assert.deepEqual(links(t), [], t);
 });
 
-test('oracle vector 10 (needsHistory): a second "Fixed" in one document gets -1', () => {
-  const ancr = new Anchorer();
-  ancr.anchor(slug(renderInline('Fixed'))); // the earlier ### Fixed already registered
-  const v = VECTORS.find((x) => x.where === 'CoalMine-CHANGELOG:30');
-  assert.equal(ancr.anchor(slug(renderInline(v.heading))), v.anchor);
+test('an anchor is made as GitHub makes it', () => {
+  for (const [text, want] of [
+    ['# Hello, World!\n## Hello, World!\n### Hello World 1', ['hello-world', 'hello-world-1', 'hello-world-1-1']],
+    ['# A — B & C\n# \u{1F50C} Plug', ['a--b--c', '-plug']],
+    ['# `rot-canary` pilot ##\n# a_b_c and _d_ and **e** and \\_f\\_', ['rot-canary-pilot', 'a_b_c-and-d-and-e-and-_f_']],
+    ['# [text](x.md) and ![alt](y.png) and [r][s] and <b>bold</b> &amp; <https://e.example>', ['text-and--and-r-and-bold--httpseexample']],
+    ['# การใช้งาน เบื้องต้น\n# \u{3a3}\u{3a3}', ['การใช้งาน-เบื้องต้น', '\u{3c3}\u{3c3}']],
+    ['Under\n===\n\nAlso *under*\n---\n\ntwo\nlines\n---', ['under', 'also-under']],
+    ['> ## Quoted\n   # three spaces\n#not a heading\n####### seven', ['quoted', 'three-spaces']],
+    ['```\n# code\n```\n<a id="Mine"></a> <a name=\'old\'></a>', ['Mine', 'old']],
+    ['# [API](docs/a(b).md "t") and [![alt](y.png)](z.md)', ['api-and-']],
+    ['<a id="p&#97;rt"></a> <a name=bare></a>\n\n    <a id="no"></a>', ['part', 'bare']],
+    ['#', ['']],
+    // read at GitHub's own renderer (POST /markdown, 2026-12-27): letters of any script stay, and one spelling in two forms makes two anchors
+    ['# Caf\u{e9} Menu\n# Cafe\u{301} Menu', ['caf\u{e9}-menu', 'cafe\u{301}-menu']],
+    ['# \u{130}stanbul \u{ff10}\u{ff21} \u{2163} x\u{b2}\n# 日本語・カタカナー\n# हिन्दी शीर्षक', ['i\u{307}stanbul-\u{ff10}\u{ff41}-\u{2173}-x', '日本語カタカナー', 'हिन्दी-शीर्षक']],
+    ['# x <!-- c --> y\n# dir/\\<Tool\\>/ here\n# run (<main / lens models>)\n# a <br/> b <img alt="x>y" src=z>', ['x--y', 'dirtool-here', 'run-main--lens-models', 'a--b-']],
+    ['# [`A1`](https://e.example/a.md#A1) and `a_b` _`c`_ `<b>` \\`', ['a1-and-a_b-c-b-']],
+    ['# <i title="`">x</i> `y`\n# `<b>` <b title=\'`\'>`c`</b> \\`d', ['x-y', 'b-c-d']],
+    ['# [x]\\<(y)\n# a\\<b> \\<c', ['xy', 'ab-c']],
+    ['# ``d_e`_o_`.B c', ['d_e_o_b-c']],
+    ['# [x](a\\<b) [y](a\\_b)\n# \\\\[n](x.md) \\\\![p](x.md) q', ['x-y', 'n--q']],
+    ['# [API]<b></b>(draft) <i>_c_</i>\n# Use `` `a` `` now\n# `  ` z', ['apidraft-c', 'use-a-now', '---z']],
+    ['# ![logo](l.png) Name\n# [![i](l.png) a](b.md) \\![c](d.md)', ['-name', '-a-c']],
+    ['# \\[a](b) [c\\]d](e.md)\n# e\u{301}_f_ _g_', ['ab-cd', 'e\u{301}_f_-g']],
+    ['# Title\r\n\r\nUnder\r\n---\r\n', ['title', 'under']],
+  ]) assert.deepEqual([...anchors(text)], want, text);
 });
 
-test('oracle vector 39 (needsHistory): a literal "-1" collides with the counter -> -1-1', () => {
-  const ancr = new Anchorer();
-  const base = slug(renderInline('Duplicate Heading'));
-  ancr.anchor(base);
-  ancr.anchor(base);
-  ancr.anchor(base); // three "Duplicate Heading" rows already registered
-  const v = VECTORS.find((x) => x.where === 'PROBE:33');
-  assert.equal(ancr.anchor(slug(renderInline(v.heading))), v.anchor);
-});
-
-test('renderInline never leaves < or > in a slug -- CodeQL js/incomplete-multi-character-sanitization dismissal proof (r34)', () => {
-  const adversarial = ['<<a>b>', '<scr<script>ipt>', '<<<x>>>', 'a <script b'];
-  for (const heading of adversarial) {
-    const s = slug(renderInline(heading));
-    assert.ok(!s.includes('<') && !s.includes('>'), `slug ${JSON.stringify(s)} from ${JSON.stringify(heading)} contains < or >`);
-  }
-});
-
-test('anchorsFor: a heading-looking line inside a fenced code block is not a heading (CommonMark 4.5)', () => {
-  const anchors = anchorsFor('```\n# not a heading\n```\n\n# Real Heading\n');
-  assert.ok(!anchors.has('not-a-heading'));
-  assert.ok(anchors.has('real-heading'));
-});
-
-test('checkFile: a broken-looking link inside a fenced code block is not checked', (t) => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'link-check-fence-'));
-  t.after(() => removeTree(dir));
-  writeFileSync(path.join(dir, 'doc.md'), '# Doc\n\n```\n[bad](./nope.md)\n```\n');
-  assert.deepEqual(checkFile('doc.md', dir), []);
-});
-
-test('checkFile: the clean fixture has no findings', () => {
-  const findings = checkFile('scripts/fixtures/link-check/clean.md', REPO_ROOT);
-  assert.deepEqual(findings, []);
-});
-
-test('checkFile: the broken fixture reports both planted defects', () => {
-  const findings = checkFile('scripts/fixtures/link-check/broken.md', REPO_ROOT);
-  assert.equal(findings.length, 2);
-  assert.ok(findings.some((f) => f.reason === 'file target does not exist'));
-  assert.ok(findings.some((f) => f.reason === 'anchor not found'));
-});
-
-// CLI-spawn tests -- CoalTipple's HIGH-1 lesson: the exit code is the gate's real
-// mechanism, so exit code is asserted, not the exported functions. The exit-1 case below
-// needs no companion state assertion: a no-op main() (prints nothing, exits 0) cannot
-// produce exit 1, so that assertion alone is already unsatisfiable by a silent gate.
-test('CLI: exits 1 on a broken fixture (real spawned process)', (t) => {
-  const res = spawnSync(process.execPath, [ENGINE, 'scripts/fixtures/link-check/broken.md'], { cwd: REPO_ROOT, encoding: 'utf8', env: { ...process.env, ...sandboxVars(t) }, timeout: CALL_TIMEOUT_MS, killSignal: CALL_KILL });
-  assert.equal(res.status, 1);
-});
-
-// CWK-120 MEDIUM-4 (INSPECT rev-p4-prove.mjs, ride-along d): exit-code-only WAS the P4 shape
-// here -- a no-op main() (if (true) return; prints nothing, scans nothing) still exits 0, so
-// `assert.equal(res.status, 0)` alone passed against a gate that did nothing at all. Assert
-// the positive state effect the gate actually produces, matching every other spawning test.
-test('CLI: exits 0 on a clean fixture (real spawned process)', (t) => {
-  const res = spawnSync(process.execPath, [ENGINE, 'scripts/fixtures/link-check/clean.md'], { cwd: REPO_ROOT, encoding: 'utf8', env: { ...process.env, ...sandboxVars(t) }, timeout: CALL_TIMEOUT_MS, killSignal: CALL_KILL });
-  assert.equal(res.status, 0);
-  assert.ok(res.stdout.includes('0 finding(s) across 1 file(s)'), `must report it actually scanned the file -- got: ${res.stdout}`);
-});
-
-test('CLI: exits 1 on a genuinely empty tracked-.md list -- CoalTipple HIGH-1 lesson (git init, no commits, no walk-exclusion involved)', (t) => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'link-check-empty-'));
-  t.after(() => removeTree(dir));
-  const init = spawnSync('git', ['init', '-q'], { cwd: dir, encoding: 'utf8', env: { ...gitEnv(), ...sandboxVars(t) }, timeout: CALL_TIMEOUT_MS, killSignal: CALL_KILL });
-  assert.equal(init.status, 0);
-  // Dispatch-transport.md's fixture-safety rule: assert the fixture's OWN .git exists
-  // before trusting anything about it (here: before running git ls-files against it).
-  assert.ok(existsSync(path.join(dir, '.git')), 'git init must have created .git first');
-  const res = spawnSync(process.execPath, [ENGINE], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...sandboxVars(t) }, timeout: CALL_TIMEOUT_MS, killSignal: CALL_KILL });
-  assert.equal(res.status, 1);
-  assert.ok(res.stdout.includes('0 file(s) to scan'));
-});
-
-// r34 FIXBACK 1: the Write/Edit tool layer can silently convert a typed `\u0000`
-// escape into a literal 0x00 BYTE in source (this room's own recorded hazard,
-// edit-tool-converts-control-escapes) -- git then classifies the file BINARY and
-// hides every future diff. Pinned directly on the byte stream, not on behaviour.
-for (const f of ['scripts/lib/link-check.mjs', 'scripts/lib/link-check.test.mjs']) {
-  test(`${f}: contains zero literal NUL (0x00) bytes`, () => {
-    const buf = readFileSync(path.resolve(REPO_ROOT, f));
-    let count = 0;
-    for (let i = 0; i < buf.length; i++) if (buf[i] === 0) count++;
-    assert.equal(count, 0, `${f} has ${count} literal NUL byte(s) -- git will show it as binary`);
+test('a link that leads somewhere is quiet: file, folder, anchor, picture with a query, from the top, by its encoded name', () => {
+  const { run, box, root } = repo({
+    'README.md': '# Top\n[a](docs/a.md) [b](docs/a.md#part-two) [c](docs) [d](docs/) [e](/docs/a.md) [f](#top) [g](#) [h](p.png?raw=true) [i](a%20B.md) [j](<a B.md>) [k](ไทย.md#%E0%B8%AB%E0%B8%B1%E0%B8%A7) [l](https://x.example/no) [m](mailto:a@b.example) [n](//x.example) [o](code.js#L10) [p](docs#x)\n',
+    'docs/a.md': '# Part one\n## Part two\n[up](#top) [own](#part-one)\n', 'p.png': '', 'a B.md': '', 'ไทย.md': '# หัว\n', 'code.js': '', 'docs/UPPER.MD': '[x](a.md)\n', 'mark.md': '\u{feff}# หัว ข้อ\r\n\r\n[a](#หัว-ข้อ) [b](#%e0%b8%ab%e0%b8%b1%e0%b8%a7-%E0%B8%82%E0%B9%89%E0%B8%AD)\r\n',
   });
-}
-
-// Reading a shipped workflow file in a test is legitimate -- main's ruling for
-// CoalHearth (cited per the r34 order's own instruction to name the precedent).
-//
-// CWK-120 row 2 (CodeRabbit 4045387864): the step used to build `files=$(git ls-files
-// ...)` and call `node scripts/lib/link-check.mjs $files` UNQUOTED -- a tracked path
-// containing a space (e.g. "docs/release notes.md") word-splits into two argv entries,
-// so the CLI reads wrong paths and can fail the workflow on a legitimate filename. Fixed
-// by calling the CLI with NO arguments at all: main()'s own no-arg path already
-// enumerates tracked markdown (listTrackedMarkdown), applies the identical exclusions
-// (isExcluded: 'plugin/' + '/fixtures/link-check/', the same two patterns the removed
-// bash `grep -v` used), and refuses an empty result with exit 1 on its own -- the "CLI:
-// exits 1 on a genuinely empty tracked-.md list" test above already pins that internal
-// guard directly against the real engine, so nothing here needs to re-prove it via bash.
-test('.github/workflows/link-check.yml: the engine step is real, unquoted-arg-free, no continue-on-error', () => {
-  const yml = readFileSync(path.resolve(REPO_ROOT, '.github/workflows/link-check.yml'), 'utf8');
-  assert.ok(yml.includes('node scripts/lib/link-check.mjs'), 'the step must run the real CLI, not a stub');
-  assert.ok(!/continue-on-error\s*:/.test(yml), 'this is a real gate, never continue-on-error');
-  assert.ok(
-    !/node scripts\/lib\/link-check\.mjs[ \t]*\S/m.test(yml),
-    'the CLI must be invoked with NO trailing argument -- an unquoted $files expansion ' +
-      'word-splits a tracked path containing a space into multiple argv entries'
-  );
+  const r = run();
+  assert.deepEqual([r.code, r.out, r.err], [0, '0 finding(s); 18 link(s) in 6 of 6 file(s)\n', '']);
+  assert.match(run([], path.join(root, 'docs')).out, /18 link\(s\) in 6 of 6/, 'from a folder below the top, the same files');
+  assert.equal(run(['docs/a.md'], root, { GIT_DIR: path.join(box, 'elsewhere') }).code, 0, 'a git variable of the caller does not move it to another repository');
 });
 
-// r34 FIXBACK 2, LOW-1's bash-guard hermetic pin is RETIRED, not merely moved: CWK-120
-// row 2 deleted the bash `if [ -z "$files" ]` / `set -e` / `grep -v` machinery it existed
-// to protect -- there is no bash-side guard left to prove reachable. The property that
-// mattered (an empty tracked-.md list makes the step fail) is unchanged and is already
-// pinned at the correct layer by the pre-existing "CLI: exits 1 on a genuinely empty
-// tracked-.md list" test above, which spawns the real engine directly. Removed rather
-// than repurposed: reusing extractRunBlock() against a fixture repo cannot work here --
-// the new one-line body is a bare relative path to scripts/lib/link-check.mjs, which
-// only resolves when cwd is this repo's own root, so it cannot be replayed unmodified
-// against an empty external fixture the way the old multi-line bash body could.
+test('a heading too long to read gives no anchor, and a finding on an anchor of its file names it', () => {
+  const at = 'x'.repeat(1000), over = 'y'.repeat(1001);
+  const { run } = repo({ 'a.md': `# ${at}\n# ${over}\n[a](#${at})\n`, 'b.md': `# T\n# ${over}\n[b](#${over.slice(1)})\n`, 'c.md': `${over}\n---\n[c](#gone)\n` });
+  assert.deepEqual([run(['a.md']).code, run(['a.md']).out], [0, '0 finding(s); 1 link(s) in 1 of 1 file(s)\n']);
+  const r = run(['b.md', 'c.md']);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /^FAIL b\.md:3: [^\n]* \(its heading on line 2 is longer than 1000 characters and was not read\)\nFAIL c\.md:3: [^\n]* \(its heading on line 1 is longer than 1000 characters and was not read\)\n2 finding/);
+});
 
-// r34 FIXBACK 2, MEDIUM-1: the CLI's main-module guard compares process.argv[1] against
-// import.meta.url. Node resolves import.meta.url to the file's REALPATH, but a bare
-// path.resolve(argv[1]) does not follow a symlink/junction -- invoked through a link
-// the two differ and main() silently never runs (exit 0, no output). junction avoids
-// the admin/dev-mode requirement a Windows symlink to a FILE would need.
-test('CLI: the main-module guard survives being invoked through a symlink/junction (MEDIUM-1)', (t) => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'link-check-link-'));
-  t.after(() => removeTree(dir));
-  const linkDir = path.join(dir, 'lib-link');
-  try {
-    symlinkSync(path.resolve(REPO_ROOT, 'scripts/lib'), linkDir, 'junction');
-  } catch (err) {
-    t.skip(`cannot create a junction/symlink on this host (${err.code || err.message})`);
-    return;
+test('a link that leads nowhere is a finding with its file, line and reason', () => {
+  const { run } = repo({
+    'README.md': '# Top\n[a](gone.md)\n[b](docs/a.md#gone)\n[c](#Top-2)\n[d](loose.md)\n[e](../out.md)\n[f](DOCS/a.md)\n[r]: gone.png\n<img src="gone.svg">\n[g](bad.md#x)\n',
+    'docs/a.md': '# A\n', 'bad.md': Buffer.from([0xff, 0xfe, 0x41, 0]), '.gitignore': 'loose.md\n',
+  }, { 'loose.md': '' });
+  const r = run();
+  assert.equal(r.code, 1);
+  const lines = r.out.trim().split('\n');
+  for (const want of [/^FAIL README\.md:2: gone\.md: there is no gone\.md$/, /^FAIL README\.md:3: docs\/a\.md#gone: no heading of docs\/a\.md has the anchor #gone$/, /^FAIL README\.md:4: #Top-2: no heading of README\.md has/,
+    /^FAIL README\.md:5: loose\.md: loose\.md is here, but git does not track it/, /^FAIL README\.md:6: \.\.\/out\.md: leads outside the repository$/, /^FAIL README\.md:7: DOCS\/a\.md: /,
+    /^FAIL README\.md:8: gone\.png: there is no/, /^FAIL README\.md:9: gone\.svg: there is no/, /^FAIL README\.md:10: bad\.md#x: bad\.md cannot be read \(utf-16\)$/, /^FAIL bad\.md: cannot be read \(utf-16\), so its links are not checked$/]) {
+    assert.equal(lines.filter((l) => want.test(l)).length, 1, `${want}\n${r.out}`);
   }
-  const linkedEngine = path.join(linkDir, 'link-check.mjs');
-  const res = spawnSync(process.execPath, [linkedEngine, 'scripts/fixtures/link-check/broken.md'], { cwd: REPO_ROOT, encoding: 'utf8', env: { ...process.env, ...sandboxVars(t) }, timeout: CALL_TIMEOUT_MS, killSignal: CALL_KILL });
-  assert.equal(res.status, 1, `expected exit 1 through the link, got ${res.status} stdout=${JSON.stringify(res.stdout)}`);
+  assert.equal(lines.at(-1), '10 finding(s); 9 link(s) in 2 of 3 file(s)');
 });
 
-// r34 FIXBACK 2, LOW-3: the malformed-percent-encoding branch (decodeURIComponent
-// throwing on a %zz-shaped escape) had no test -- pin it directly.
-// CWK-120 row 6 (CodeRabbit 4045387940): git ls-files must scan repoRoot, never a repo
-// leaked through GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE inherited from the caller's env --
-// exactly the environment a git pre-commit/pre-push hook sets (.githooks/pre-commit runs
-// "node scripts/test.mjs" as a git hook, so this is a real, not hypothetical, caller shape).
-test('CLI: a polluted GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE env does not redirect the scan to another repo', (t) => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'link-check-envpollute-'));
-  t.after(() => removeTree(dir));
-  spawnSync('git', ['init', '-q'], { cwd: dir, encoding: 'utf8', env: { ...gitEnv(), ...sandboxVars(t) }, timeout: CALL_TIMEOUT_MS, killSignal: CALL_KILL });
-  writeFileSync(path.join(dir, 'unique-row6-marker.md'), '# marker\n\nno links here.\n');
-  spawnSync('git', ['add', '.'], { cwd: dir, encoding: 'utf8', env: { ...gitEnv(), ...sandboxVars(t) }, timeout: CALL_TIMEOUT_MS, killSignal: CALL_KILL });
-  spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'init'], { cwd: dir, encoding: 'utf8', env: { ...gitEnv(), ...sandboxVars(t) }, timeout: CALL_TIMEOUT_MS, killSignal: CALL_KILL });
-  const pollutedEnv = {
-    ...process.env,
-    ...sandboxVars(t),
-    GIT_DIR: path.join(REPO_ROOT, '.git'),
-    GIT_WORK_TREE: REPO_ROOT,
-    GIT_INDEX_FILE: path.join(REPO_ROOT, '.git', 'index'),
-  };
-  const res = spawnSync(process.execPath, [ENGINE], { cwd: dir, encoding: 'utf8', env: pollutedEnv, timeout: CALL_TIMEOUT_MS, killSignal: CALL_KILL });
-  assert.ok(
-    res.stdout.includes('0 finding(s) across 1 file(s)'),
-    `must scan exactly the temp repo's own 1 tracked file, not the real repo's -- got: ${res.stdout || res.stderr}`
-  );
+test('a tracked symlink is judged by the place it leads to', (t) => {
+  const { box, root, run } = repo({ 'README.md': '[a](in.txt) [b](out.txt) [c](loose.txt) [d](loop.txt)\n', 'real.txt': '', '.gitignore': 'hidden.txt\n' }, { 'hidden.txt': '', '../beside.txt': '' });
+  try { for (const [name, target] of [['in.txt', 'real.txt'], ['out.txt', '../beside.txt'], ['loose.txt', 'hidden.txt'], ['loop.txt', 'loop.txt']]) fs.symlinkSync(target, path.join(root, name)); } catch (e) { t.skip(`no file symlink here (${e.code})`); return; }
+  assert.equal(child(box, 'git', ['add', '-A'], root).status, 0);
+  assert.equal(run().out, 'FAIL README.md:1: out.txt: out.txt is a symlink that leads outside the repository\nFAIL README.md:1: loose.txt: loose.txt is a symlink to hidden.txt, which git does not track, so a clone does not have it\nFAIL README.md:1: loop.txt: loop.txt cannot be followed (ELOOP)\n3 finding(s); 4 link(s) in 1 of 1 file(s)\n');
 });
 
-test('checkFile: a malformed percent-encoded anchor is a finding, never a crash (LOW-3)', (t) => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'link-check-malformed-'));
-  t.after(() => removeTree(dir));
-  writeFileSync(path.join(dir, 'doc.md'), '# Doc\n\n[bad](#%zz)\n');
-  const findings = checkFile('doc.md', dir);
-  assert.equal(findings.length, 1);
-  assert.equal(findings[0].reason, 'malformed percent-encoding in anchor');
-});
-import { copyFileSync as copyFile30a } from 'node:fs';
-
-// 30a class (i) and (ii), red first. (i): a git enumeration that runs past its deadline exits 1 NAMING the timeout. The deadline is the CLI's own env override, read only by this witness (CB_LINK_CHECK_GIT_TIMEOUT_MS).
-const LINK_CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'link-check.mjs');
-test('link-check (30a class i): a git that runs past its deadline exits 1 and names the timeout', () => {
-  const r = spawnSync(process.execPath, [LINK_CLI], { cwd: path.resolve(path.dirname(LINK_CLI), '..', '..'), encoding: 'utf8', env: { ...process.env, CB_LINK_CHECK_GIT_TIMEOUT_MS: '1' }, timeout: 120000 });
-  assert.equal(r.status, 1, r.stdout + r.stderr);
-  assert.match(r.stdout, /timed out/, 'the cause is named: ' + r.stdout);
+test('a symlink to its own name in another case is judged by that other file', (t) => {
+  const { box, root, run } = repo({ 'README.md': '[a](A.txt)\n', '.gitignore': '/a.txt\n' }, { 'a.txt': '' });
+  try { fs.symlinkSync('a.txt', path.join(root, 'A.txt')); } catch (e) { t.skip(`no such pair of names here (${e.code})`); return; }
+  assert.equal(child(box, 'git', ['add', '-A'], root).status, 0);
+  assert.equal(run().out, 'FAIL README.md:1: A.txt: A.txt is a symlink to a.txt, which git does not track, so a clone does not have it\n1 finding(s); 1 link(s) in 1 of 1 file(s)\n');
 });
 
-// (ii), red first: a copy of link-check.mjs alone (no git-env.mjs beside it) fails by its own FAIL line and a non-zero exit, never a link-time crash.
-test('link-check (30a class ii): a copy alone, with its lib missing, prints a FAIL line and exits 1 with no module-load crash', () => {
-  const sb = mkdtempSync(path.join(tmpdir(), 'cb-link-alone-'));
-  try {
-    const cp = path.join(sb, 'link-check.mjs');
-    copyFile30a(LINK_CLI, cp);
-    const r = spawnSync(process.execPath, [cp], { cwd: sb, encoding: 'utf8', env: { ...process.env }, timeout: 60000 });
-    assert.equal(r.status, 1, r.stdout + r.stderr);
-    assert.match(r.stdout, /^link-check: FAIL/m, 'a named FAIL line: ' + r.stdout);
-    assert.doesNotMatch(r.stdout + r.stderr, /ERR_MODULE_NOT_FOUND/);
-  } finally { removeTree(sb); }
+test('a named file that cannot be read ends 1; a skipped folder is counted; nothing to read is no pass', () => {
+  const { run } = repo({ 'a.md': '[x](a.md)\n', 'plugin/b.md': '[x](gone.md)\n', 'plugins.md': '' });
+  assert.deepEqual([run(['gone.md']).code, run(['.']).code, run(['a.md']).code], [1, 1, 0]);
+  assert.match(run(['gone.md', 'a.md']).out, /^FAIL gone\.md: cannot be read \(ENOENT\)[^]*1 finding\(s\); 1 link\(s\) in 1 of 2 file\(s\)/);
+  assert.equal(run().code, 1);
+  for (const s of ['plugin', './plugin/']) assert.deepEqual([run([`--skip=${s}`]).code, run([`--skip=${s}`]).out], [0, '0 finding(s); 1 link(s) in 2 of 2 file(s), 1 more under a skipped folder\n']);
+  const linked = repo({ 'a.md': '' });
+  const blob = child(linked.box, 'git', ['hash-object', '-w', 'a.md'], linked.root).stdout.trim();
+  assert.equal(child(linked.box, 'git', ['update-index', '--add', '--cacheinfo', `120000,${blob},other.md`], linked.root).status, 0);
+  assert.deepEqual([linked.run().code, linked.run().out], [0, '0 finding(s); 0 link(s) in 1 of 1 file(s)\n'], 'a tracked link is no page of its own');
+  const none = repo({ 'x.txt': '' }).run();
+  assert.deepEqual([none.code, none.err], [1, 'link-check: no markdown file to read (0 under a skipped folder)\n']);
+  for (const a of [['--nope'], ['--skip='], ['--skip=plugin', 'a.md']]) assert.equal(run(a).code, 64, a.join(' '));
+  assert.deepEqual([run(['-h']).code, run(['-h']).out.startsWith('usage: ')], [0, true]);
 });
 
-// The timing witnesses run their child with NODE_V8_COVERAGE set to an empty value: node:test hands the variable to every child under
-// --experimental-test-coverage (CI's coverage leg), which instruments the child and makes the clock measure the instrumentation. Deleting the
-// key from the child's env did not stop it (measured 63b6-cb-cs3: the grandchild still saw it set); an empty value reads as off. Everything else is kept.
-function witnessChildEnv() {
-  const env = { ...process.env };
-  env.NODE_V8_COVERAGE = '';
-  return env;
-}
-
-// 63b8 T-63b7-6: one child with the witness heap cap and env; its wall time, or a kill. A kill is never a number.
-function timedChild(src, deadlineMs) {
-  const t0 = process.hrtime.bigint();
-  const r = spawnSync(process.execPath, ['--max-old-space-size=256', '--input-type=module', '-e', src], { encoding: 'utf8', env: witnessChildEnv(), timeout: deadlineMs, killSignal: 'SIGKILL' });
-  return { ms: Number(process.hrtime.bigint() - t0) / 1e6, killed: r.signal !== null, status: r.status, out: String(r.stdout || '') + String(r.stderr || '') };
-}
-// 63b8 T-63b7-6: three rounds of the baseline, then three of the attack; the medians are compared. A total wall clock belongs to the runner
-// (hooks-safety.md section 2), so the claim is this ratio against the same run's own baseline. The deadline only catches a hang: a killed child
-// fails at once with a hang, and its time never enters the ratio.
-function assertRatio(srcOf, label, deadlineMs) {
-  const med3 = (a) => a.slice().sort((x, y) => x - y)[1];
-  const rounds = (mode) => {
-    const ms = [];
-    for (let r = 0; r < 3; r += 1) {
-      const c = timedChild(srcOf(mode), deadlineMs);
-      assert.equal(c.killed, false, `${label}: the ${mode} child was killed at the ${deadlineMs} ms deadline: a hang, not a speed figure`);
-      assert.equal(c.status, 0, c.out);
-      ms.push(c.ms);
-    }
-    return med3(ms);
-  };
-  const base = rounds('base');
-  const attack = rounds('attack');
-  const ratio = attack / base;
-  assert.ok(ratio < 10, `${label}: median attack ${attack.toFixed(0)} ms over median baseline ${base.toFixed(0)} ms = ${ratio.toFixed(2)}, must be under 10`);
-}
-
-// 63b6 (ITEM 211): the code-span regex in renderInline backtracks for seconds on one long backtick run (CoalHearth measured 4096 backticks killed
-// at 12 s). The attack is 4096 backticks; the baseline is plain prose of the same length.
-test('renderInline and anchorsFor: a 4096-backtick heading costs under 10x the same length of plain prose (63b6 red first, 63b8 ratio)', () => {
-  const src = (mode) => [
-    'const m = await import(' + JSON.stringify(new URL('./link-check.mjs', import.meta.url).href) + ');',
-    'const bt = String.fromCharCode(96);',
-    mode === 'attack' ? 'const s = bt.repeat(4096) + "x";' : "const s = 'The quick brown fox jumps over the lazy dog. '.repeat(100).slice(0, 4097);",
-    'm.renderInline(s);',
-    'm.anchorsFor("# " + s);',
-  ].join('\n');
-  assertRatio(src, '4096-backtick heading', 120000);
+test('with no repository only the disk is asked, and it says so; a git that fails is no pass', () => {
+  const { run, root } = repo({ 'a.md': '[x](b.txt) [y](gone.txt)\n', 'b.txt': '' }, {}, { git: false });
+  const r = run(['a.md']);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /^link-check: this folder is not in a git repository, so a target is asked for on the disk only\nFAIL a\.md:1: gone\.txt: [^\n]*\n1 finding/);
+  assert.deepEqual([run().code, run().err], [1, 'link-check: with no git to list them, name the files to read\n']);
+  assert.match(run(['a.md'], root, { PATH: root }).out, /^link-check: git is not here/);
+  fs.writeFileSync(path.join(root, '.git'), 'gitdir: nowhere\n');
+  const broken = run(['a.md']);
+  assert.equal(broken.code, 1);
+  assert.match(broken.err, /^link-check: git rev-parse failed: /);
 });
 
-// 63b6: the regex the one-pass scan replaced, kept here as the reference. Its split must equal codeSpanParts on every input below, and
-// renderInline is a plain map over those parts, so equal parts give equal rendered output.
-function oldCodeSpanParts(raw) {
-  const BACKTICK = String.fromCharCode(96);
-  const codeSpanRe = new RegExp(`(${BACKTICK}+)([\\s\\S]*?[^${BACKTICK}])\\1(?!${BACKTICK})`, 'g');
-  const parts = [];
-  let last = 0;
-  let m;
-  while ((m = codeSpanRe.exec(raw))) {
-    parts.push({ code: false, t: raw.slice(last, m.index) });
-    let body = m[2];
-    if (/^ .* $/.test(body) && body.trim() !== '') body = body.slice(1, -1);
-    parts.push({ code: true, t: body });
-    last = m.index + m[0].length;
+test('a program beside the files is not taken for git', (t) => {
+  const { run, root } = repo({ 'a.md': '[x](a.md)\n' });
+  try { fs.copyFileSync(path.join(process.env.SystemRoot ?? '', 'System32', 'whoami.exe'), path.join(root, 'git.exe')); } catch (e) { t.skip(`no whoami.exe here to stand in for git (${e.code}); Windows alone looks beside the files first`); return; }
+  assert.deepEqual([run().code, run().out], [0, '0 finding(s); 1 link(s) in 1 of 1 file(s)\n']);
+});
+
+test('a forged line cannot be printed from a link', () => {
+  const { run } = repo({ 'a.md': '[x](gone&#10;PASS)\n' });
+  assert.equal(run().out.split('\n').filter((l) => l.startsWith('PASS')).length, 0);
+});
+
+test('a link whose text goes on over the end of a line is read on from a line of mixed marks, and not on from an empty quoted one', () => {
+  for (const mark of ['*-*', '*_*', '_*_']) assert.deepEqual(to(`[a\n${mark}\nb](x.md)`), ['x.md'], mark);
+  for (const mark of ['***', '- - -', '_ _ _', '---']) assert.deepEqual(to(`[a\n${mark}\nb](x.md)`), [], mark);
+  assert.deepEqual(to('> [a\n>\n> b](x.md)'), []);
+  assert.deepEqual(to('> [a\n> b](x.md)'), ['x.md']);
+  assert.deepEqual([to('[a `b\nc](x.md)'), to('[a `b` \\`\nc](x.md)')], [[], ['x.md']]); // a run that nothing closes, and a closed one beside an escaped backtick
+});
+
+test('a private character in a heading is no part of its anchor, beside a code span too', () => {
+  assert.deepEqual([...anchors('# <\u{f0000}b>Title')], ['btitle'], 'and it still parts the marks on its two sides');
+  for (const c of ['\u{f0000}', '\u{f0400}', '\u{f0401}', '\u{f0404}']) assert.deepEqual([...anchors(`# ${c} Set\\_up \`x_y\``)], ['-set_up-x_y'], c.codePointAt(0).toString(16));
+});
+
+test('a line of code runs that nothing closes costs what its length costs', () => {
+  // the limit is a guard against a hang and no measure: a reader that looks for each run's end again takes minutes here, and node:vm ends it so that this test fails by its name
+  const s = Array.from({ length: 5000 }, (_, i) => '`'.repeat(i + 1)).join(' ');
+  assert.equal(vm.runInNewContext('go()', { go: () => links(s).length }, { timeout: 60000 }), 0);
+});
+
+// A pattern that can match one run of characters in many ways does not end on some of these lines in any time worth waiting for; the runner's own clock on this file is the guard
+test('the reader comes to an end on lines made to hold it up', () => {
+  const n = 20000;
+  assert.deepEqual(links(`${'[]('.repeat(100000)} x y`), []);
+  // each with the number of links and of headings the reader gives today
+  for (const [s, ...given] of [['> '.repeat(n), 0, 0], ['['.repeat(n), 0, 0], ['[]('.repeat(n), 1, 0], ['[](<'.repeat(n), 0, 0], [`[${'a'.repeat(n)}`, 0, 0], ['href="'.repeat(n), n / 2, 0], [`# a${' '.repeat(n)}b`, 0, 0], [`# ${'<a'.repeat(n)}`, 0, 0], [`# ${'`'.repeat(n)}`, 0, 0], ['# a\n'.repeat(n), 0, n],
+    // the longest heading that is read, in the shapes that cost its patterns most
+    ...['<a', '<a b', '<a b= ', '<!--', '`', '[]x', '_a '].map((x) => [`# ${x.repeat(1000 / x.length)}`, 0, 1]), [`# <a${' '.repeat(996)}b`, 0, 1], [`# <a b${' '.repeat(994)}=`, 0, 1]]) {
+    assert.deepEqual([links(s).length, anchors(s).size], given, s.slice(0, 9));
   }
-  parts.push({ code: false, t: raw.slice(last) });
-  return parts;
-}
-const BT = String.fromCharCode(96);
-function* allStrings(alphabet, maxLen) {
-  let level = [''];
-  yield '';
-  for (let n = 1; n <= maxLen; n += 1) {
-    const next = [];
-    for (const s of level) for (const ch of alphabet) next.push(s + ch);
-    for (const s of next) yield s;
-    level = next;
-  }
-}
-// mulberry32: a seeded generator, so the random corpus is the same on every run.
-function seeded(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-test('codeSpanParts equals the old regex split on every string of length 0 to 8 over backtick, a and space (63b6 differential)', () => {
-  let compared = 0;
-  for (const s of allStrings([BT, 'a', ' '], 8)) {
-    assert.deepEqual(codeSpanParts(s), oldCodeSpanParts(s), `input ${JSON.stringify(s)}`);
-    compared += 1;
-  }
-  assert.equal(compared, 9841);
-});
-
-test('codeSpanParts equals the old regex split on 2000 seeded random strings up to length 40 over backtick, a, b, space and newline (63b6 differential)', () => {
-  const rnd = seeded(63);
-  const alpha = [BT, 'a', 'b', ' ', '\n'];
-  let compared = 0;
-  for (let i = 0; i < 2000; i += 1) {
-    const n = Math.floor(rnd() * 41);
-    let s = '';
-    for (let j = 0; j < n; j += 1) s += alpha[Math.floor(rnd() * alpha.length)];
-    assert.deepEqual(codeSpanParts(s), oldCodeSpanParts(s), `input ${JSON.stringify(s)}`);
-    compared += 1;
-  }
-  assert.equal(compared, 2000);
-});
-
-// 63b6 F1 (verdict.md, bounce 1): the scan is superlinear on the `asc` shape (runs of 1, 2, 3 ... backticks, each followed by `a`).
-// 63b8 T-63b7-6: the witness is a RATIO, not a total clock: 64 headings of 60,000 characters and one 4 MB heading, in the asc attack and in plain
-// prose of the same sizes, 3 rounds each. On d566132 the 4 MB heading alone ran past 120 s, so that scan is killed here and fails at once.
-test('anchorsFor: 64 asc headings of 60,000 characters and one 4 MB asc heading cost under 10x the same sizes of plain prose (63b6 F1 red first, 63b8 ratio)', () => {
-  const src = (mode) => {
-    const mk = mode === 'attack'
-      ? "const mk = (n) => { let s = ''; for (let k = 1; s.length < n; k += 1) s += bt.repeat(k) + 'a'; return s.slice(0, n); };"
-      : "const mk = (n) => 'The quick brown fox jumps over the lazy dog. '.repeat(Math.ceil(n / 45)).slice(0, n);";
-    return [
-      'const m = await import(' + JSON.stringify(new URL('./link-check.mjs', import.meta.url).href) + ');',
-      'const bt = String.fromCharCode(96);',
-      mk,
-      'const lines = [];',
-      'for (let i = 0; i < 64; i += 1) lines.push("# " + mk(60000));',
-      'lines.push("# " + mk(4 * 1024 * 1024));',
-      'm.anchorsFor(lines.join("\\n"));',
-    ].join('\n');
-  };
-  assertRatio(src, 'asc headings', 120000);
-});
-
-// 63b6 F1 (b): the bound. At exactly CODE_SPAN_SCAN_MAX characters the span is still scanned and agrees with the old regex; one character
-// over, the raw text gets no code spans, so the backticks stay literal.
-test('renderInline keeps a code span at exactly CODE_SPAN_SCAN_MAX characters and agrees with the old regex (63b6 F1 bound, inside)', () => {
-  const BT = String.fromCharCode(96);
-  const s = BT + 'a' + BT + 'b'.repeat(CODE_SPAN_SCAN_MAX - 3);
-  assert.equal(s.length, CODE_SPAN_SCAN_MAX);
-  assert.deepEqual(codeSpanParts(s), oldCodeSpanParts(s));
-  assert.ok(renderInline(s).startsWith('a'), 'the span is rendered as code text');
-});
-
-test('renderInline gives no code spans one character over CODE_SPAN_SCAN_MAX (63b6 F1 bound, outside)', () => {
-  const BT = String.fromCharCode(96);
-  const s = BT + 'a' + BT + 'b'.repeat(CODE_SPAN_SCAN_MAX - 2);
-  assert.equal(s.length, CODE_SPAN_SCAN_MAX + 1);
-  assert.deepEqual(codeSpanParts(s), [{ code: false, t: s }]);
-  assert.ok(renderInline(s).startsWith(BT + 'a' + BT), 'the backticks stay literal');
 });

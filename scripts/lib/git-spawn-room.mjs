@@ -1,11 +1,10 @@
 // The room's half of the canon git-spawn census (09a). scripts/lib/git-env-census.mjs (+ .vectors.mjs, .test.mjs) is the CANON, adopted by blob id from
-// .github templates/overlay-coal-skill/ and never edited here: it holds the rule, the lexer and the witness list. This room adds only what the canon cannot
-// know: WHICH files it reads (scripts/**/*.mjs through the canon walk, plus hooks/*.js, a wider census than the canon's, a named divergence) and the PINS.
+// .github templates/overlay-coal-skill/ and never edited here. This room adds what the canon cannot know: WHICH files it reads (scripts/**/*.mjs through the
+// canon walk, plus hooks/*.js) and the PINS.
 //
-// A pin is { rel, blob, why }: the census skips that file only while its git blob id equals `blob`, so the first edited byte (or a re-sync of the source it copies)
-// re-arms the census on it, and git-spawn-room.test.mjs fails a pin that matches no bytes and a pin whose file passes without it. Each file below is a byte-equal copy
-// of an org template (SERIES-CANON "Secret scan": scanner parity measures it), so the room cannot route its git spawns through gitEnv() without breaking that parity;
-// the real fix belongs to the canon (the .github deputy). Why each stays, quoted from the canon census run with no pin (the secret gate is the one carrier the census still refuses unpinned: re-measured 2026-12-01 against canon .github 3973e88 (blob 675818d00324), the unpinned census finds 1 hit, scripts/secret-gate.mjs:78, "env: holds process.env without gitEnv()"; the count was taken with the pin list empty, a probe of 2026-12-01):
+// A pin is { rel, blob, why }: the census skips that file only while its git blob id equals `blob`, so the first edited byte re-arms the census on it, and
+// git-spawn-room.test.mjs fails a pin that matches no bytes. The pinned files are byte-equal copies of the org's canon (the secret gate and the link checker),
+// so the room cannot route their git spawns through gitEnv() without breaking that parity; the real fix belongs to the canon (the .github deputy).
 import fs from 'node:fs';
 import path from 'node:path';
 import { collectScriptsMjs, scanGitSpawns } from './git-env-census.mjs';
@@ -13,8 +12,13 @@ import { collectScriptsMjs, scanGitSpawns } from './git-env-census.mjs';
 export const PINS = [
   {
     rel: 'scripts/secret-gate.mjs',
-    blob: '87bd2014e4ef7a3de85362c3b557fcfa277807ef',
-    why: 'canon published-code secret gate, byte-equal: its own gitEnv is an Object.entries(process.env) filter that strips GIT_* (a denylist) and keeps GIT_INDEX_FILE and GIT_CEILING_DIRECTORIES for the gate\'s two real-repo reads on purpose, so the census finds "env: holds process.env without gitEnv()" at secret-gate.mjs:78, one of its two git spawn sites (:78 and :131; the census flags only :78, the :131 spawn passes gitEnv(); measured 2026-12-01 at canon 3973e88, blob 675818d), and the name cannot vouch for it (F42).',
+    blob: 'b91dc4bcfcaba12c9822b3bbe0e6aaf6d9ba24fb',
+    why: 'canon published-code secret gate, byte-equal (blob b91dc4bc at canon 84b6f39): its gitEnv() filters process.env with a GIT_* denylist that keeps GIT_INDEX_FILE and GIT_CEILING_DIRECTORIES for its real-repo reads on purpose, and the census flags its git spawn at secret-gate.mjs:108 as "env: holds process.env without gitEnv()" from the literal name alone, so the name cannot vouch for it (F42).',
+  },
+  {
+    rel: 'scripts/lib/link-check.mjs',
+    blob: 'a60133da77e88f755570459f714111c14f222bf7',
+    why: 'canon published-code link checker, byte-equal (blob a60133da at canon 84b6f39): its git spawn at link-check.mjs:230 builds an env from process.env with every GIT_* name removed and LC_ALL and LANGUAGE set to C, which the census reads as ambient environment from the literal alone (the census flags it with no pin; F42 applies).',
   },
 ];
 

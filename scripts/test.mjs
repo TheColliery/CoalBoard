@@ -47,6 +47,8 @@ const TESTS = [
   'scripts/lib/ag-hooks.test.mjs',
   'scripts/lib/source-set.test.mjs',
   'scripts/lib/link-check.test.mjs',
+  'scripts/lib/link-check-linear.test.mjs',
+  'scripts/lib/code-span.test.mjs',
   'scripts/lib/release-shape.test.mjs',
   'scripts/lib/wave-run.test.mjs',
   'scripts/lib/test-suite.test.mjs',
@@ -57,7 +59,13 @@ const TESTS = [
   'scripts/lib/agy-probe.test.mjs',
   'scripts/agy-validate.test.mjs',
   'scripts/secret-scan.test.mjs',
+  'scripts/secret-scan-2.test.mjs',
+  'scripts/secret-scan-3.test.mjs',
   'scripts/secret-gate.test.mjs',
+  'scripts/secret-gate-2.test.mjs',
+  'scripts/secret-gate-3.test.mjs',
+  'scripts/secret-gate-4.test.mjs',
+  'scripts/secret-gate-5.test.mjs',
   'scripts/release-notes.test.mjs',
   'scripts/verify-release-shape.test.mjs',
   'scripts/front-door-links.test.mjs',
@@ -83,14 +91,18 @@ const TESTS = [
 const TEST_TIMEOUT_MS = 420000;
 const FILE_CLOCK_MS = 480000;
 const SUITE_TIMEOUT_MS = 600000;
+// The fewest tests each roster file may report (testing.md; the canon's floors rule). Written by --write-floors from a green run and from no other run.
+const FLOORS = path.join(repo, 'scripts', 'test-expect.json');
 
 async function main() {
   // Imported inside main (node/runtime.md section 1): an absent lib is a clean message and a red exit, never a link-time stack.
   let nodeOptionsLib;
   let suite;
+  let wave;
   try {
     nodeOptionsLib = await import(pathToFileURL(path.join(repo, 'scripts', 'lib', 'node-options.mjs')).href);
     suite = await import(pathToFileURL(path.join(repo, 'scripts', 'lib', 'test-suite.mjs')).href);
+    wave = await import(pathToFileURL(path.join(repo, 'scripts', 'lib', 'wave-run.mjs')).href);
   } catch (e) {
     console.error(`test runner: cannot load its libraries (${e && e.code ? e.code : e.message}). Restore scripts/lib/node-options.mjs, test-suite.mjs and wave-run.mjs from git; the suite is not run without them.`);
     process.exitCode = 1;
@@ -98,12 +110,29 @@ async function main() {
   }
   const nodeOptions = nodeOptionsLib.childNodeOptions(process.env.NODE_OPTIONS);
   if (process.argv.includes('--print-child-options')) { console.log(nodeOptions); return; }
-  process.exitCode = await suite.runSuite({
+  // The outer clock (testing.md, every test run has a finite clock): this entry runs itself once more as a child and ends its whole tree at the deadline.
+  const outer = wave.underOuterClock(import.meta.url, SUITE_TIMEOUT_MS + wave.OUTER_MARGIN_MS);
+  if (outer) { process.exitCode = await outer; return; }
+  // The floors are written from a green run, and by this flag alone; a run with the flag is judged by no floor (wave-run.mjs writeFloors).
+  const writing = process.argv.includes('--write-floors');
+  let floors;
+  if (!writing) {
+    try { floors = wave.readFloors(FLOORS); } catch (e) {
+      console.error(`test runner: ${e && e.message ? e.message : 'the floors file cannot be read'}`);
+      process.exitCode = 1;
+      return;
+    }
+  }
+  let written = null;
+  const code = await suite.runSuite({
     repo,
     tests: TESTS,
     env: { ...process.env, NODE_OPTIONS: nodeOptions },
     limits: { heapMb: nodeOptionsLib.HEAP_CAP_MB, fileTimeoutMs: TEST_TIMEOUT_MS, fileClockMs: FILE_CLOCK_MS, deadlineMs: SUITE_TIMEOUT_MS },
+    floors,
+    onRun: writing ? (run) => { written = wave.writeFloors(FLOORS, run); for (const line of written.lines) console.log(line); } : undefined,
   });
+  process.exitCode = written && !written.ok ? 1 : code;
 }
 
 main().catch((e) => { console.error(`test runner crashed: ${e && e.message ? e.message : 'error'}`); process.exitCode = 1; });

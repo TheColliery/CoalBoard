@@ -6,7 +6,7 @@
 const RUNNERS = 'node|npx|npm|pnpm|yarn|bun|deno|python3?|pip3?|uvx?|bash|sh|zsh|pwsh|powershell|cmd|git|gh|curl|wget|rtk|claude|agy|cd|cp|mv|rm|mkdir|cat|grep|sed|awk|find|tar|unzip|sui|cargo|go';
 // 63b7 G3: the command test reads the FIRST word only, so a runner named by a path (`/usr/bin/node`, `./node`, `C:\...\node.exe`) is that runner.
 const RUNNER_FIRST = new RegExp(`^(?:${RUNNERS})$`, 'i');
-import { codeSpanParts } from './link-check.mjs';
+import { codeSpanParts } from './code-span.mjs';
 
 // The name of a command's first word: a quoted word, else the first whitespace token, else the first `.exe` path (a path with a space in it);
 // then the last path segment over `/` and `\`, with a trailing `.exe` stripped.
@@ -107,7 +107,7 @@ export function findShellSlots(text) {
     }
     const open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
     if (open) { fence = { char: open[1][0], len: open[1].length }; return; }
-    // 63b7 G4: a code span by the CommonMark backtick rule (codeSpanParts, shared with the link checker), not a single-backtick regex.
+    // 63b7 G4: a code span by the CommonMark backtick rule (codeSpanParts, code-span.mjs), not a single-backtick regex.
     for (const part of codeSpanParts(line)) if (part.code) scanCommand(part.t, lineNo, hits);
   });
   return hits;
